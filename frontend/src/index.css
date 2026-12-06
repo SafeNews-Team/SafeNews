@@ -1,18 +1,58 @@
+:root {
+  --primary: #245E50;
+  --secondary: #397B69;
+  --accent: #E5EEE8;
+  --background: #F6F8F5;
+  --text: #233D35;
+  --muted: #65746D;
+  --white: #FFFFFF;
+  --border: #DFE8E2;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
+
+  --shadow: 0 4px 20px rgba(36, 94, 80, 0.06);
+
+  font-family: Arial, sans-serif;
+  color: var(--text);
+  background-color: var(--background);
+  font-synthesis: none;
+}
+
 * {
   box-sizing: border-box;
 }
 
 body {
   margin: 0;
-  font-family: Arial, sans-serif;
-  background-color: #F6F8F5;
-  color: #233D35;
+  min-width: 320px;
+  min-height: 100vh;
 }
 
-main {
-  padding: 24px;
+h1, h2, h3, p {
+  margin: 0;
 }
 
-h1 {
-  color: #245E50;
+button, input, select, textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid var(--secondary);
+  outline-offset: 4px;
+}
+
+button, a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--primary);
 }
