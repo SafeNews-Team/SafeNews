@@ -2,10 +2,18 @@ import { useState } from 'react'
 import Header from './components/Header'
 import type { Page } from './components/Header'
 import './App.css'
+import PreferencesPage from './pages/PreferencesPage'
+import { initialPreferences } from './types/preferences'
+import type { Preferences } from './types/preferences'
 
 function App() {
   const [activePage, setActivePage] = useState<Page>('feed')
-
+  const [preferences, setPreferences] =
+    useState<Preferences>(initialPreferences)
+  function handleSavePreferences(newPreferences: Preferences) {
+    setPreferences(newPreferences)
+    setActivePage('feed')
+  }
   return (
     <div className="app">
 
@@ -52,31 +60,10 @@ function App() {
         )}
 
         {activePage === 'preferences' && (
-          <section className="page">
-
-            <div className="page-heading">
-              <span className="eyebrow">הבחירה בידיים שלך</span>
-              <h1>ההעדפות האישיות שלי</h1>
-              <p>
-                בחרי כיצד תרצי שהתוכן יוצג עבורך.
-              </p>
-            </div>
-
-            <div className="content-card">
-              <h3>התאמת חוויית הקריאה</h3>
-              <p>
-                כאן נפתח את הקטגוריות ואת הגדרות הרגישות האישיות.
-              </p>
-            </div>
-
-            <button
-              className="primary-button"
-              onClick={() => setActivePage('feed')}
-            >
-              חזרה לחדשות שלי
-            </button>
-
-          </section>
+          <PreferencesPage
+            preferences={preferences}
+            onSave={handleSavePreferences}
+          />
         )}
 
       </main>
