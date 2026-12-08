@@ -39,7 +39,20 @@ def main():
             continue
         content = entry.get('content') or []
         full = plain(content[0].get('value')) if full_allowed and content else ''
-        text = full or plain(entry.get('summary'))
+        summary = BeautifulSoup(
+            entry.get('summary', ''),
+            'html.parser'
+        )
+
+        paragraph = summary.find('p')
+
+        if paragraph:
+            text = paragraph.get_text(' ', strip=True)
+        else:
+            lines = summary.get_text('\n', strip=True).splitlines()
+            text = lines[0] if lines else ''
+
+        text = full or text
         if not text:
             continue
         parsed = entry.get('published_parsed')
