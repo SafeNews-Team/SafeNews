@@ -3,9 +3,9 @@ BEGIN;
 CREATE TABLE IF NOT EXISTS public.users (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     display_name text NOT NULL,
-    war_threshold integer NOT NULL DEFAULT 5 CHECK (war_threshold BETWEEN 1 AND 10),
-    violence_threshold integer NOT NULL DEFAULT 5 CHECK (violence_threshold BETWEEN 1 AND 10),
-    body_image_threshold integer NOT NULL DEFAULT 5 CHECK (body_image_threshold BETWEEN 1 AND 10),
+    war_security integer NOT NULL DEFAULT 0 CHECK (war_security BETWEEN 0 AND 10),
+    sexual_harm_violence integer NOT NULL DEFAULT 0 CHECK (sexual_harm_violence BETWEEN 0 AND 10),
+    body_image integer NOT NULL DEFAULT 0 CHECK (body_image BETWEEN 0 AND 10),
     created_at timestamptz NOT NULL DEFAULT now()
 );
 

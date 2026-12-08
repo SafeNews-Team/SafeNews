@@ -1,0 +1,70 @@
+{
+  "sentences": [
+    {
+      "sentence_id": "headline",
+      "text": "מתיחות ביטחונית בעקבות התרעה",
+      "category": "war_security",
+      "sensitivity_score": 4,
+      "essential": false,
+      "public_safety": false,
+      "claim_type": "reported_fact",
+      "hard_entities": [],
+      "essential_facts": []
+    },
+    {
+      "sentence_id": "s1",
+      "text": "בשעה 09:00 הופעלה התרעה באזור לדוגמה.",
+      "category": "war_security",
+      "sensitivity_score": 4,
+      "essential": true,
+      "public_safety": false,
+      "claim_type": "reported_fact",
+      "hard_entities": [
+        {
+          "type": "time",
+          "value": "09:00"
+        }
+      ],
+      "essential_facts": [
+        "הופעלה התרעה באזור לדוגמה בשעה 09:00"
+      ]
+    },
+    {
+      "sentence_id": "s2",
+      "text": "הרשויות דיווחו כי לא היו נפגעים.",
+      "category": "war_security",
+      "sensitivity_score": 3,
+      "essential": true,
+      "public_safety": false,
+      "claim_type": "reported_fact",
+      "hard_entities": [],
+      "essential_facts": [
+        "לפי דיווח הרשויות, לא היו נפגעים"
+      ]
+    },
+    {
+      "sentence_id": "s3",
+      "text": "תושבים סיפרו על תחושת פחד.",
+      "category": "war_security",
+      "sensitivity_score": 6,
+      "essential": false,
+      "public_safety": false,
+      "claim_type": "attributed_claim",
+      "hard_entities": [],
+      "essential_facts": []
+    },
+    {
+      "sentence_id": "s4",
+      "text": "הרשויות ביקשו לעקוב אחר ההנחיות הרשמיות.",
+      "category": "war_security",
+      "sensitivity_score": 2,
+      "essential": true,
+      "public_safety": true,
+      "claim_type": "reported_fact",
+      "hard_entities": [],
+      "essential_facts": [
+        "הרשויות ביקשו לעקוב אחר ההנחיות הרשמיות"
+      ]
+    }
+  ]
+}
