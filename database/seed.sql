@@ -15,6 +15,10 @@ VALUES
 ('20000000-0000-4000-8000-000000000005', 'ספרייה קהילתית פותחת סדנאות חדשות', 'ספרייה בעיר לדוגמה הודיעה על פתיחת שלוש סדנאות קריאה בחודש הבא. ההשתתפות בסדנאות תהיה ללא תשלום.', 'SafeNews – תוכן בדיוני לדמו', 'demo')
 ON CONFLICT (id) DO NOTHING;
 
+UPDATE public.articles
+SET processing_allowed = true, license = 'SafeNews original demo', attribution = 'SafeNews Team'
+WHERE content_type = 'demo';
+
 -- Illustrative hand-written versions only; not validated by AI and not approved for display.
 INSERT INTO public.personalized_feed (user_id, article_id, adapted_title, adapted_text, changes, preferences_snapshot)
 VALUES

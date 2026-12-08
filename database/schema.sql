@@ -19,6 +19,9 @@ CREATE TABLE IF NOT EXISTS public.articles (
     content_type text NOT NULL DEFAULT 'excerpt'
         CHECK (content_type IN ('full', 'excerpt', 'demo')),
     content_hash text GENERATED ALWAYS AS (md5(title || chr(10) || original_text)) STORED,
+    processing_allowed boolean NOT NULL DEFAULT false,
+    license text,
+    attribution text,
     analysis jsonb CHECK (analysis IS NULL OR jsonb_typeof(analysis) = 'object'),
     analysis_version text,
     analyzed_at timestamptz,

@@ -3,7 +3,7 @@
 Server-only PostgreSQL/Supabase MVP. Keep only synthetic user profiles until real authentication and authorization exist.
 
 ## Setup
-1. Create one Supabase project with Data API enabled. Run `schema.sql`, then `seed.sql` in SQL Editor.
+1. The team uses one existing Supabase project. For a fresh database, run `schema.sql`, then `seed.sql`. For an existing starter database, run `migration_002_content_permissions.sql` once (safe to repeat). Do not create a separate project for each developer.
 2. Copy `.env.example` to `.env` in this folder. Fill project URL and server secret key (never commit or share in WhatsApp).
 3. In this folder: `python -m venv .venv`, then activate or use the venv Python directly. Run `python -m pip install -r requirements.txt` and `python test_connection.py`.
 4. Optional: set authorized RSS feed URL/name. Run `python ingest_rss.py`. A feed is not itself a content license. By default only excerpts are imported; only mark full content if permission and full-text availability are established. No article-page scraping or scheduling is included.
@@ -18,3 +18,13 @@ Server-only PostgreSQL/Supabase MVP. Keep only synthetic user profiles until rea
 - Frontend talks to Python API only. RLS is on and access revoked for browser roles. Secret key is privileged and bypasses RLS; keep in trusted development/server environment. No app login, user authorization, or public endpoint security is implemented by this starter. Before exposing endpoints, authenticate users and authorize each profile/feed request.
 - Use a separate Free organization for the hackathon. Invite team members via organization team settings. Share project dashboard URL, Git PR, and contract. An owner can provision individual server keys if needed and transfer them securely (not via Git/WhatsApp); frontend developer needs no secret.
 - `schema.sql` is initial setup, not a migration runner. Changes after setup should be separate versioned SQL migrations. Do not run destructive changes without team coordination.
+
+## Content permission and handoff
+- AI workers must filter `processing_allowed = true` before analysis or transformation. `license` and `attribution` store the reviewed license and credit. New RSS rows default to false. Only fictional demo rows are approved by the migration; other rows need separate permission review. Do not present demo fixtures as real news.
+- The live RSS feed is a manually triggered ingestion demo, not a scheduled job. The permitted full-text news corpus has not yet been added. Do not send unapproved RSS text to the AI provider or show rewritten RSS content.
+- Example (from the database directory):
+  ```python
+  from database import get_db
+  db = get_db()
+  rows = db.table("articles").select("*").eq("processing_allowed", True).is_("analysis", "null").execute().data
+  ```
