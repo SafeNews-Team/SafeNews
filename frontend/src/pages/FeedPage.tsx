@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import ArticleCard from '../components/ArticleCard'
 import { articles } from '../mocks/articles'
-import type { ArticleCategory } from '../types/article'
+import type { Article, ArticleCategory } from '../types/article'
 import type { Preferences } from '../types/preferences'
 
 type FeedFilter = 'all' | ArticleCategory
@@ -9,6 +9,8 @@ type FeedFilter = 'all' | ArticleCategory
 interface FeedPageProps {
     preferences: Preferences
     onOpenPreferences: () => void
+    onOpenArticle: (article: Article) => void
+
 }
 
 const filters: { key: FeedFilter; label: string }[] = [
@@ -18,9 +20,12 @@ const filters: { key: FeedFilter; label: string }[] = [
     { key: 'health', label: 'בריאות' },
 ]
 
+
+
 function FeedPage({
     preferences,
     onOpenPreferences,
+    onOpenArticle,
 }: FeedPageProps) {
 
     const [activeCategory, setActiveCategory] =
@@ -85,10 +90,13 @@ function FeedPage({
 
             <div className="feed-grid">
                 {visibleArticles.map(article => (
+
                     <ArticleCard
                         key={article.id}
                         article={article}
+                        onOpen={onOpenArticle}
                     />
+
                 ))}
             </div>
 

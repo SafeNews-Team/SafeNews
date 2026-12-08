@@ -10,6 +10,8 @@ export interface Article {
     category: ArticleCategory
     source: string
     published_at: string
+    body: string[]
+    changes: string[]
 }
 
 export const categoryLabels: Record<ArticleCategory, string> = {

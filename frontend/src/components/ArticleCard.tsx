@@ -3,9 +3,10 @@ import { categoryLabels } from '../types/article'
 
 interface ArticleCardProps {
     article: Article
+    onOpen: (article: Article) => void
 }
 
-function ArticleCard({ article }: ArticleCardProps) {
+function ArticleCard({ article, onOpen }: ArticleCardProps) {
     return (
         <article className="content-card article-card">
 
@@ -28,6 +29,14 @@ function ArticleCard({ article }: ArticleCardProps) {
 
             <div className="article-footer">
                 <span>{article.source}</span>
+
+                <button
+                    type="button"
+                    className="read-button"
+                    onClick={() => onOpen(article)}
+                >
+                    לקריאת הכתבה ←
+                </button>
             </div>
 
         </article>
