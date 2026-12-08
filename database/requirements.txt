@@ -1,0 +1,4 @@
+supabase>=2.15,<3
+python-dotenv>=1,<2
+feedparser>=6,<7
+beautifulsoup4>=4.12,<5
