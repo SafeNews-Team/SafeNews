@@ -8,7 +8,9 @@ interface ArticlePageProps {
 }
 
 function ArticlePage({ article, onBack }: ArticlePageProps) {
-    const [showChanges, setShowChanges] = useState(false)
+
+    const [showChanges, setShowChanges] =
+        useState(false)
 
     return (
         <section className="page article-page">
@@ -22,39 +24,53 @@ function ArticlePage({ article, onBack }: ArticlePageProps) {
             </button>
 
             <div className="article-meta">
+
                 <span className="article-category">
                     {categoryLabels[article.category]}
                 </span>
 
-                <time dateTime={article.published_at}>
-                    {new Date(article.published_at).toLocaleDateString(
-                        'he-IL',
-                        { timeZone: 'Asia/Jerusalem' }
-                    )}
-                </time>
+                {article.published_at && (
+                    <time dateTime={article.published_at}>
+                        {new Date(
+                            article.published_at
+                        ).toLocaleDateString('he-IL', {
+                            timeZone: 'Asia/Jerusalem',
+                        })}
+                    </time>
+                )}
+
             </div>
 
             <div className="page-heading">
+
                 <h1>{article.title}</h1>
-                <p>{article.source} · כתבה להמחשה בלבד</p>
+
+                <p>{article.source}</p>
+
             </div>
 
             <div className="adaptation-banner">
+
                 <h3>
                     {article.changes.length > 0
-                        ? 'גרסה מותאמת – הדגמה'
-                        : 'כתבה לדוגמה ללא שינוי'}
+                        ? 'הכתבה הותאמה להעדפות שלך'
+                        : 'לא נדרשו שינויים בכתבה'}
                 </h3>
 
                 <p>
-                    התוכן מוצג להמחשת חוויית הקריאה האישית.
+                    תוכן בדיוני להדגמה.
+                    הבדיקות המבניות עברו,
+                    האימות הסמנטי טרם בוצע.
                 </p>
+
             </div>
 
             <div className="article-body">
+
                 {article.body.map((paragraph, index) => (
                     <p key={index}>{paragraph}</p>
                 ))}
+
             </div>
 
             <div className="content-card transparency-card">
@@ -63,31 +79,45 @@ function ArticlePage({ article, onBack }: ArticlePageProps) {
                     type="button"
                     className="transparency-toggle"
                     aria-expanded={showChanges}
-                    onClick={() => setShowChanges(previous => !previous)}
+                    onClick={() =>
+                        setShowChanges(previous => !previous)
+                    }
                 >
                     <span>מה השתנה בכתבה?</span>
+
                     <span aria-hidden="true">
                         {showChanges ? '−' : '+'}
                     </span>
+
                 </button>
 
                 {showChanges && (
                     <div className="transparency-details">
 
                         {article.changes.length > 0 ? (
-                            <ul className="changes-list">
-                                {article.changes.map((change, index) => (
-                                    <li key={index}>{change}</li>
-                                ))}
-                            </ul>
-                        ) : (
-                            <p>לא הוגדרו שינויים בכתבה זו.</p>
-                        )}
+                            <>
+                                <p>
+                                    בוצעו {article.changes.length} שינויים.
+                                </p>
 
-                        <p className="demo-notice">
-                            דוח להמחשה בלבד. טרם בוצע אימות
-                            אוטומטי של נאמנות למקור.
-                        </p>
+                                <ul className="changes-list">
+
+                                    {article.changes.map(
+                                        (change, index) => (
+                                            <li key={index}>
+                                                {change}
+                                            </li>
+                                        )
+                                    )}
+
+                                </ul>
+                            </>
+                        ) : (
+                            <p>
+                                בהתאם להעדפות שלך,
+                                לא נדרשה התאמה של הכתבה.
+                            </p>
+                        )}
 
                     </div>
                 )}
