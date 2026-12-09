@@ -1,0 +1,101 @@
+import { useState } from 'react'
+import type { Article } from '../types/article'
+import { categoryLabels } from '../types/article'
+
+interface ArticlePageProps {
+    article: Article
+    onBack: () => void
+}
+
+function ArticlePage({ article, onBack }: ArticlePageProps) {
+    const [showChanges, setShowChanges] = useState(false)
+
+    return (
+        <section className="page article-page">
+
+            <button
+                type="button"
+                className="back-button"
+                onClick={onBack}
+            >
+                → חזרה לחדשות שלי
+            </button>
+
+            <div className="article-meta">
+                <span className="article-category">
+                    {categoryLabels[article.category]}
+                </span>
+
+                <time dateTime={article.published_at}>
+                    {new Date(article.published_at).toLocaleDateString(
+                        'he-IL',
+                        { timeZone: 'Asia/Jerusalem' }
+                    )}
+                </time>
+            </div>
+
+            <div className="page-heading">
+                <h1>{article.title}</h1>
+                <p>{article.source} · כתבה להמחשה בלבד</p>
+            </div>
+
+            <div className="adaptation-banner">
+                <h3>
+                    {article.changes.length > 0
+                        ? 'גרסה מותאמת – הדגמה'
+                        : 'כתבה לדוגמה ללא שינוי'}
+                </h3>
+
+                <p>
+                    התוכן מוצג להמחשת חוויית הקריאה האישית.
+                </p>
+            </div>
+
+            <div className="article-body">
+                {article.body.map((paragraph, index) => (
+                    <p key={index}>{paragraph}</p>
+                ))}
+            </div>
+
+            <div className="content-card transparency-card">
+
+                <button
+                    type="button"
+                    className="transparency-toggle"
+                    aria-expanded={showChanges}
+                    onClick={() => setShowChanges(previous => !previous)}
+                >
+                    <span>מה השתנה בכתבה?</span>
+                    <span aria-hidden="true">
+                        {showChanges ? '−' : '+'}
+                    </span>
+                </button>
+
+                {showChanges && (
+                    <div className="transparency-details">
+
+                        {article.changes.length > 0 ? (
+                            <ul className="changes-list">
+                                {article.changes.map((change, index) => (
+                                    <li key={index}>{change}</li>
+                                ))}
+                            </ul>
+                        ) : (
+                            <p>לא הוגדרו שינויים בכתבה זו.</p>
+                        )}
+
+                        <p className="demo-notice">
+                            דוח להמחשה בלבד. טרם בוצע אימות
+                            אוטומטי של נאמנות למקור.
+                        </p>
+
+                    </div>
+                )}
+
+            </div>
+
+        </section>
+    )
+}
+
+export default ArticlePage
