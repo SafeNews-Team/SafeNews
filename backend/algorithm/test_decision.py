@@ -1,153 +1,142 @@
-from decision import decide_action
+import unittest
 
-preferences = {
+from .decision import decide_action
+
+
+PREFERENCES = {
     "war_security": 7,
     "sexual_harm_violence": 3,
     "body_image": 5
 }
 
-base_sentence = {
+BASE = {
     "sentence_id": "s1",
-    "category": "war",
+    "category": "war_security",
     "sensitivity_score": 8,
     "essential": False,
     "public_safety": False,
-    "essential_facts": []
+    "essential_facts": [],
 }
 
-test_cases = [
-    ("Sensitive sentence", {}, "hide"),
 
-    ("Essential sentence",
-     {"essential": True}, "rewrite"),
+class DecisionTests(unittest.TestCase):
 
-    ("Public safety",
-     {"public_safety": True}, "keep"),
+    def test_decision_cases(self):
 
-    ("Neutral content",
-     {"category": "neutral"}, "keep"),
+        cases = [
+            ("Sensitive sentence", {}, "hide"),
 
-    ("Low sensitivity",
-     {"sensitivity_score": 2}, "keep"),
+            ("Essential sentence",
+             {"essential": True}, "rewrite"),
 
-    ("Boundary value",
-     {"sensitivity_score": 3}, "keep"),
+            ("Public safety",
+             {"public_safety": True}, "keep"),
 
-    ("Above boundary",
-     {"sensitivity_score": 4}, "hide"),
+            ("Neutral content",
+             {"category": "neutral"}, "keep"),
 
-    ("Sensitive headline",
-     {"sentence_id": "headline"}, "rewrite"),
+            ("Low sensitivity",
+             {"sensitivity_score": 2}, "keep"),
 
-    ("Essential facts",
-     {"essential_facts": ["Important fact"]}, "rewrite"),
+            ("Boundary value",
+             {"sensitivity_score": 3}, "keep"),
 
-    ("Violence category",
-     {"category": "violence", "sensitivity_score": 6}, "keep"),
+            ("Above boundary",
+             {"sensitivity_score": 4}, "hide"),
 
-    ("Body image category",
-     {"category": "body_image", "sensitivity_score": 6}, "hide")
-]
+            ("Sensitive headline",
+             {"sentence_id": "headline"}, "rewrite"),
 
-for name, changes, expected in test_cases:
-    sentence = {**base_sentence, **changes}
+            ("Essential facts",
+             {"essential_facts": ["Important fact"]},
+             "rewrite"),
 
-    result = decide_action(sentence, preferences)
+            ("Violence category",
+             {
+                 "category": "sexual_harm_violence",
+                 "sensitivity_score": 6
+             }, "keep"),
 
-    assert result == expected, (
-        f"{name}: expected {expected}, got {result}"
-    )
+            ("Body image category",
+             {
+                 "category": "body_image",
+                 "sensitivity_score": 6
+             }, "hide"),
+        ]
 
-    print(f"PASS: {name}")
+        for name, updates, expected in cases:
 
-print(f"\nAll {len(test_cases)} tests passed!")
+            with self.subTest(name=name):
 
+                self.assertEqual(
+                    decide_action(
+                        {**BASE, **updates},
+                        PREFERENCES
+                    ),
+                    expected
+                )
 
-invalid_cases = [
-    (
-        "Score too high",
-        {**base_sentence, "sensitivity_score": 15},
-        preferences
-    ),
-    (
-        "Negative score",
-        {**base_sentence, "sensitivity_score": -2},
-        preferences
-    ),
-    (
-        "Boolean score",
-        {**base_sentence, "sensitivity_score": True},
-        preferences
-    ),
-    (
-        "Unknown category",
-        {**base_sentence, "category": "unknown"},
-        preferences
-    ),
-    (
-        "Invalid essential",
-        {**base_sentence, "essential": "False"},
-        preferences
-    ),
-    (
-        "Invalid public safety",
-        {**base_sentence, "public_safety": 1},
-        preferences
-    ),
-    (
-        "Invalid facts",
-        {**base_sentence, "essential_facts": "fact"},
-        preferences
-    ),
-    (
-        "Missing sentence ID",
-        {
-            k: v for k, v in base_sentence.items()
-            if k != "sentence_id"
-        },
-        preferences
-    ),
-    (
-        "Invalid user score",
-        base_sentence,
-        {**preferences, "war_security": 11}
-    ),
-    (
-        "Missing preference",
-        base_sentence,
-        {"war_security": 7, "body_image": 5}
-    )
-]
+    def test_invalid_cases(self):
 
-for name, sentence, user_preferences in invalid_cases:
+        cases = [
+            ({**BASE, "sensitivity_score": 15}, PREFERENCES),
+            ({**BASE, "sensitivity_score": -2}, PREFERENCES),
+            ({**BASE, "sensitivity_score": True}, PREFERENCES),
+            ({**BASE, "category": "unknown"}, PREFERENCES),
+            ({**BASE, "essential": "False"}, PREFERENCES),
+            ({**BASE, "public_safety": 1}, PREFERENCES),
+            ({**BASE, "essential_facts": "fact"}, PREFERENCES),
+            (
+                {
+                    k: v for k, v in BASE.items()
+                    if k != "sentence_id"
+                },
+                PREFERENCES
+            ),
+            (BASE, {**PREFERENCES, "war_security": 11}),
+            (BASE, {"war_security": 7, "body_image": 5}),
+            ({**BASE, "category": "war"}, PREFERENCES),
+            ({**BASE, "essential_facts": [""]}, PREFERENCES),
+            (BASE, {**PREFERENCES, "war_security": True}),
+        ]
 
-    try:
-        decide_action(sentence, user_preferences)
+        for index, (sentence, preferences) in enumerate(cases):
 
-    except ValueError:
-        print(f"PASS: {name}")
+            with self.subTest(case=index):
 
-    else:
-        raise AssertionError(
-            f"{name}: invalid input was accepted"
+                with self.assertRaises(ValueError):
+                    decide_action(sentence, preferences)
+
+    def test_every_score_pair(self):
+
+        for user in range(11):
+
+            for score in range(11):
+
+                with self.subTest(user=user, score=score):
+
+                    actual = decide_action(
+                        {**BASE, "sensitivity_score": score},
+                        {**PREFERENCES, "war_security": user}
+                    )
+
+                    expected = (
+                        "hide" if score > 10 - user
+                        else "keep"
+                    )
+
+                    self.assertEqual(actual, expected)
+
+    def test_zero_sentence_score(self):
+
+        self.assertEqual(
+            decide_action(
+                {**BASE, "sensitivity_score": 0},
+                {**PREFERENCES, "war_security": 10}
+            ),
+            "keep"
         )
 
 
-# Minimum user sensitivity
-assert decide_action(
-    {**base_sentence, "sensitivity_score": 10},
-    {**preferences, "war_security": 0}
-) == "keep"
-
-print("PASS: Minimum user sensitivity")
-
-
-# Maximum user sensitivity
-assert decide_action(
-    {**base_sentence, "sensitivity_score": 1},
-    {**preferences, "war_security": 10}
-) == "hide"
-
-print("PASS: Maximum user sensitivity")
-
-print("\nAll 23 tests passed!")
+if __name__ == "__main__":
+    unittest.main()

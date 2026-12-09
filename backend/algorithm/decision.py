@@ -1,14 +1,28 @@
+"""Pure decision engine. Uses the v2 team category and preference contract."""
+
 CATEGORY_MAPPING = {
-    "war": "war_security",
-    "violence": "sexual_harm_violence",
-    "body_image": "body_image"
+    "war_security": "war_security",
+    "sexual_harm_violence": "sexual_harm_violence",
+    "body_image": "body_image",
 }
 
 
-def validate_inputs(sentence: dict, preferences: dict) -> None:
+def validate_preferences(preferences: dict) -> None:
+    if not isinstance(preferences, dict):
+        raise ValueError("Expected preferences dictionary")
 
-    if not isinstance(sentence, dict) or not isinstance(preferences, dict):
-        raise ValueError("Expected dictionaries")
+    for key in CATEGORY_MAPPING.values():
+        level = preferences.get(key)
+
+        if type(level) is not int or not 0 <= level <= 10:
+            raise ValueError(f"Invalid preference: {key}")
+
+
+def validate_inputs(sentence: dict, preferences: dict) -> None:
+    validate_preferences(preferences)
+
+    if not isinstance(sentence, dict):
+        raise ValueError("Expected sentence dictionary")
 
     category = sentence.get("category")
 
@@ -24,7 +38,7 @@ def validate_inputs(sentence: dict, preferences: dict) -> None:
 
     score = sentence.get("sensitivity_score")
 
-    if type(score) is not int or not 1 <= score <= 10:
+    if type(score) is not int or not 0 <= score <= 10:
         raise ValueError("Invalid sensitivity_score")
 
     for field in ("essential", "public_safety"):
@@ -39,15 +53,8 @@ def validate_inputs(sentence: dict, preferences: dict) -> None:
     ):
         raise ValueError("Invalid essential_facts")
 
-    for key in CATEGORY_MAPPING.values():
-        level = preferences.get(key)
-
-        if type(level) is not int or not 0 <= level <= 10:
-            raise ValueError(f"Invalid preference: {key}")
-
 
 def decide_action(sentence: dict, preferences: dict) -> str:
-
     validate_inputs(sentence, preferences)
 
     category = sentence["category"]
@@ -60,8 +67,7 @@ def decide_action(sentence: dict, preferences: dict) -> str:
     if public_safety or category == "neutral":
         return "keep"
 
-    preference_key = CATEGORY_MAPPING[category]
-    user_score = preferences[preference_key]
+    user_score = preferences[CATEGORY_MAPPING[category]]
 
     if user_score + score <= 10:
         return "keep"
