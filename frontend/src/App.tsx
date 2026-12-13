@@ -1,4 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import type { Session } from '@supabase/supabase-js'
+
+import { supabase } from './api/supabase'
+import LoginPage from './pages/LoginPage'
 
 import Header from './components/Header'
 import type { Page } from './components/Header'
@@ -13,7 +17,7 @@ import type { Article } from './types/article'
 
 import './App.css'
 
-function App() {
+function NewsApp() {
   const [activePage, setActivePage] =
     useState<Page>('feed')
 
@@ -87,5 +91,103 @@ function App() {
     </div>
   )
 }
+function App() {
 
+  const [session, setSession] =
+    useState<Session | null | undefined>(undefined)
+
+  const [signingOut, setSigningOut] =
+    useState(false)
+
+  const [logoutError, setLogoutError] =
+    useState('')
+
+  useEffect(() => {
+
+    const { data: { subscription } } =
+      supabase.auth.onAuthStateChange(
+        (_event, currentSession) => {
+          setSession(currentSession)
+        }
+      )
+
+    return () => subscription.unsubscribe()
+
+  }, [])
+
+  async function handleLogout() {
+
+    if (signingOut) return
+
+    setSigningOut(true)
+    setLogoutError('')
+
+    try {
+
+      const { error } =
+        await supabase.auth.signOut({
+          scope: 'local',
+        })
+
+      if (error) {
+        setLogoutError(
+          'ההתנתקות נכשלה. נסי שוב.'
+        )
+      }
+
+    } catch {
+
+      setLogoutError(
+        'אירעה תקלה בעת ההתנתקות.'
+      )
+
+    } finally {
+
+      setSigningOut(false)
+    }
+  }
+
+  if (session === undefined) {
+
+    return (
+      <main className="auth-loading" role="status">
+        מתחברות ל־SafeNews...
+      </main>
+    )
+  }
+
+  if (!session) {
+    return <LoginPage />
+  }
+
+  return (
+    <>
+      <div className="auth-account-bar">
+
+        <span>
+          {session.user.email}
+        </span>
+
+        <button
+          type="button"
+          disabled={signingOut}
+          onClick={handleLogout}
+        >
+          {signingOut
+            ? 'מתנתקת...'
+            : 'התנתקות'}
+        </button>
+
+        {logoutError && (
+          <span role="alert">
+            {logoutError}
+          </span>
+        )}
+
+      </div>
+
+      <NewsApp key={session.user.id} />
+    </>
+  )
+}
 export default App
