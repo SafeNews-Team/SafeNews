@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 
-import { supabase, isEmailConfirmation } from './api/supabase'
+import {
+  supabase,
+  isEmailConfirmation,
+} from './api/supabase'
 
 import LoginPage from './pages/LoginPage'
 import ConfirmEmailPage from './pages/ConfirmEmailPage'
@@ -11,6 +14,7 @@ import type { Page } from './components/Header'
 
 import FeedPage from './pages/FeedPage'
 import PreferencesPage from './pages/PreferencesPage'
+import type { ConsentChoices } from './pages/PreferencesPage'
 import ArticlePage from './pages/ArticlePage'
 
 import { initialPreferences } from './types/preferences'
@@ -27,6 +31,12 @@ function NewsApp() {
   const [preferences, setPreferences] =
     useState<Preferences>(initialPreferences)
 
+  const [previewConsents, setPreviewConsents] =
+    useState<ConsentChoices>({
+      auto_learning_enabled: false,
+      reading_history_enabled: false,
+    })
+
   const [selectedArticle, setSelectedArticle] =
     useState<Article | null>(null)
 
@@ -38,10 +48,13 @@ function NewsApp() {
   }
 
   function handleSavePreferences(
-    newPreferences: Preferences
+    newPreferences: Preferences,
+    newConsents: ConsentChoices
   ) {
 
-    setPreferences(newPreferences)
+    setPreferences({ ...newPreferences })
+    setPreviewConsents({ ...newConsents })
+
     handleNavigate('feed')
   }
 
@@ -84,6 +97,7 @@ function NewsApp() {
         {activePage === 'preferences' && (
           <PreferencesPage
             preferences={preferences}
+            consents={previewConsents}
             onSave={handleSavePreferences}
           />
         )}
@@ -165,7 +179,7 @@ function AuthenticatedApp() {
         className="auth-loading"
         role="status"
       >
-        מתחברות ל־SafeNews...
+        מתחברים ל־SafeNews...
       </main>
     )
   }

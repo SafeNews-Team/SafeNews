@@ -1,0 +1,126 @@
+.privacy-heading {
+    margin-top: 32px;
+}
+
+.privacy-card {
+    padding: 20px;
+}
+
+.privacy-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    cursor: pointer;
+}
+
+.privacy-option-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.privacy-option-text strong {
+    color: #245e50;
+    font-size: 16px;
+}
+
+.privacy-option-text p {
+    color: #52665e;
+    font-size: 14px;
+    line-height: 1.7;
+    margin: 6px 0 0;
+}
+
+.privacy-toggle {
+    appearance: none;
+    -webkit-appearance: none;
+    position: relative;
+    flex-shrink: 0;
+    width: 48px;
+    height: 28px;
+    margin: 0;
+    border-radius: 30px;
+    background: #c7d2cc;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.privacy-toggle::before {
+    content: "";
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 20px;
+    height: 20px;
+    background: white;
+    border-radius: 50%;
+    transition: transform 0.2s;
+}
+
+.privacy-toggle:checked {
+    background: #397b69;
+}
+
+.privacy-toggle:checked::before {
+    transform: translateX(-20px);
+}
+
+.privacy-toggle:focus-visible {
+    outline: 3px solid #397b69;
+    outline-offset: 4px;
+}
+
+.privacy-toggle:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.privacy-divider {
+    height: 1px;
+    background: #e5eee8;
+    margin: 20px 0;
+}
+
+.privacy-notice {
+    background: #e5eee8;
+    border-radius: 14px;
+    color: #245e50;
+    padding: 16px;
+    margin: 16px 0;
+}
+
+.privacy-notice p {
+    margin: 6px 0 0;
+    font-size: 14px;
+    line-height: 1.7;
+}
+
+.privacy-preview-note {
+    color: #52665e;
+    font-size: 13px;
+    line-height: 1.7;
+    margin: 16px 0;
+}
+
+.privacy-error {
+    color: #a32d2d;
+    font-size: 14px;
+}
+
+@media (max-width: 480px) {
+    .privacy-card {
+        padding: 16px;
+    }
+
+    .privacy-option {
+        gap: 12px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .privacy-toggle,
+    .privacy-toggle::before {
+        transition: none;
+    }
+}
