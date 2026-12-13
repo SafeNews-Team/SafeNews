@@ -42,8 +42,38 @@ def update_preferences_from_feedback(
     No database or external API calls are required.
     """
 
-    # TODO: Implement the learning algorithm.
+    # --- Input validation (always, even when learning is disabled) ---
 
-    raise NotImplementedError(
-        "Feedback learning is not implemented yet"
-    )
+    if not isinstance(preferences, dict):
+        raise ValueError("preferences must be a dict")
+
+    if set(preferences.keys()) != set(CATEGORIES):
+        raise ValueError(
+            "preferences must contain exactly the three categories"
+        )
+
+    for key, value in preferences.items():
+        # type() check rejects bool, which is a subclass of int.
+        if type(value) is not int or not 0 <= value <= 10:
+            raise ValueError(f"invalid value for {key}: {value!r}")
+
+    if rating not in RATINGS:
+        raise ValueError(f"invalid rating: {rating!r}")
+
+    if category is None:
+        if rating != "just_right":
+            raise ValueError("category is required for this rating")
+    elif category not in CATEGORIES:
+        raise ValueError(f"invalid category: {category!r}")
+
+    if type(auto_learning_enabled) is not bool:
+        raise ValueError("auto_learning_enabled must be a boolean")
+
+    # --- Learning ---
+
+    result = dict(preferences)
+
+    if auto_learning_enabled and rating == "too_sensitive":
+        result[category] = min(result[category] + 1, 10)
+
+    return result
