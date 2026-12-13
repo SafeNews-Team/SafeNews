@@ -3,6 +3,7 @@
     display: grid;
     place-items: center;
     padding: 24px;
+    box-sizing: border-box;
     background: #f6f8f5;
 }
 
@@ -34,6 +35,11 @@
 .auth-card h1 {
     margin: 12px 0;
     font-size: 28px;
+    line-height: 1.35;
+}
+
+.auth-card p {
+    line-height: 1.6;
 }
 
 .auth-form {
@@ -61,7 +67,8 @@
     direction: ltr;
 }
 
-.auth-form input:focus {
+.auth-form input:focus,
+.auth-card button:focus-visible {
     outline: 2px solid #397b69;
     outline-offset: 2px;
 }
@@ -86,6 +93,35 @@
     font-size: 14px;
 }
 
+.auth-hint {
+    color: #397b69;
+    font-size: 13px;
+}
+
+.auth-email-address {
+    overflow-wrap: anywhere;
+    font-weight: 700;
+    color: #245e50;
+}
+
+.auth-status-icon {
+    display: grid;
+    place-items: center;
+    width: 76px;
+    height: 76px;
+    margin: 28px auto 20px;
+    border-radius: 50%;
+    background: #e5eee8;
+    color: #245e50;
+    font-size: 38px;
+    font-weight: 700;
+}
+
+.auth-card>.primary-button {
+    width: 100%;
+    margin-top: 20px;
+}
+
 .auth-account-bar {
     display: flex;
     flex-wrap: wrap;
@@ -108,7 +144,28 @@
     padding: 6px 14px;
 }
 
+.auth-card button:disabled,
+.auth-account-bar button:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+}
+
 .auth-loading {
     padding: 40px;
     text-align: center;
+}
+
+@media (max-width: 420px) {
+
+    .auth-page {
+        padding: 12px;
+    }
+
+    .auth-card {
+        padding: 24px;
+    }
+
+    .auth-card h1 {
+        font-size: 24px;
+    }
 }

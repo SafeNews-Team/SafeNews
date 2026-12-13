@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 
-import { supabase } from './api/supabase'
+import { supabase, isEmailConfirmation } from './api/supabase'
+
 import LoginPage from './pages/LoginPage'
+import ConfirmEmailPage from './pages/ConfirmEmailPage'
 
 import Header from './components/Header'
 import type { Page } from './components/Header'
@@ -18,6 +20,7 @@ import type { Article } from './types/article'
 import './App.css'
 
 function NewsApp() {
+
   const [activePage, setActivePage] =
     useState<Page>('feed')
 
@@ -28,6 +31,7 @@ function NewsApp() {
     useState<Article | null>(null)
 
   function handleNavigate(page: Page) {
+
     setSelectedArticle(null)
     setActivePage(page)
     window.scrollTo(0, 0)
@@ -36,11 +40,13 @@ function NewsApp() {
   function handleSavePreferences(
     newPreferences: Preferences
   ) {
+
     setPreferences(newPreferences)
     handleNavigate('feed')
   }
 
   function handleOpenArticle(article: Article) {
+
     setSelectedArticle(article)
     window.scrollTo(0, 0)
   }
@@ -69,7 +75,9 @@ function NewsApp() {
           <ArticlePage
             key={selectedArticle.id}
             article={selectedArticle}
-            onBack={() => handleNavigate('feed')}
+            onBack={() =>
+              handleNavigate('feed')
+            }
           />
         )}
 
@@ -83,15 +91,18 @@ function NewsApp() {
       </main>
 
       <footer className="site-footer">
+
         <span lang="en" dir="ltr">
           SafeNews · Same reality. Different experience.
         </span>
+
       </footer>
 
     </div>
   )
 }
-function App() {
+
+function AuthenticatedApp() {
 
   const [session, setSession] =
     useState<Session | null | undefined>(undefined)
@@ -150,13 +161,17 @@ function App() {
   if (session === undefined) {
 
     return (
-      <main className="auth-loading" role="status">
+      <main
+        className="auth-loading"
+        role="status"
+      >
         מתחברות ל־SafeNews...
       </main>
     )
   }
 
   if (!session) {
+
     return <LoginPage />
   }
 
@@ -187,7 +202,18 @@ function App() {
       </div>
 
       <NewsApp key={session.user.id} />
+
     </>
   )
 }
+
+function App() {
+
+  if (isEmailConfirmation) {
+    return <ConfirmEmailPage />
+  }
+
+  return <AuthenticatedApp />
+}
+
 export default App

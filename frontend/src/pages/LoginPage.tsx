@@ -1,22 +1,41 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { supabase } from '../api/supabase'
+
+import {
+    registerWithEmail,
+    requestPasswordReset,
+    supabase,
+} from '../api/supabase'
 
 import './LoginPage.css'
 
+type Mode = 'login' | 'register' | 'reset'
+
+type Notice =
+    | 'email_pending'
+    | 'confirmed'
+    | 'reset_pending'
+    | 'already_exists'
+    | null
+
 function LoginPage() {
 
-    const [mode, setMode] =
-        useState<'login' | 'register'>('login')
-
+    const [mode, setMode] = useState<Mode>('login')
     const [email, setEmail] = useState('')
     const [password, setPassword] = useState('')
     const [loading, setLoading] = useState(false)
-
     const [error, setError] = useState('')
-    const [message, setMessage] = useState('')
+    const [notice, setNotice] = useState<Notice>(null)
 
     const isRegister = mode === 'register'
+    const isReset = mode === 'reset'
+
+    function changeMode(nextMode: Mode) {
+        setMode(nextMode)
+        setNotice(null)
+        setPassword('')
+        setError('')
+    }
 
     async function handleSubmit(
         event: FormEvent<HTMLFormElement>
@@ -28,36 +47,23 @@ function LoginPage() {
 
         setLoading(true)
         setError('')
-        setMessage('')
 
         try {
 
-            if (isRegister) {
+            if (isReset) {
 
-                const { data, error } =
-                    await supabase.auth.signUp({
-                        email: email.trim(),
-                        password,
-                        options: {
-                            emailRedirectTo:
-                                window.location.origin,
-                        },
-                    })
+                await requestPasswordReset(email.trim())
+                setNotice('reset_pending')
 
-                if (error) {
-                    setError(
-                        'לא הצלחנו ליצור חשבון. בדקי את הפרטים ונסי שוב.'
-                    )
-                    return
-                }
+            } else if (isRegister) {
 
-                if (!data.session) {
-                    setMessage(
-                        'אם ההרשמה הצליחה, יש לאשר את כתובת הדוא״ל לפני ההתחברות.'
-                    )
-                    setPassword('')
-                    setMode('login')
-                }
+                const status = await registerWithEmail(
+                    email.trim(),
+                    password
+                )
+
+                setPassword('')
+                setNotice(status)
 
             } else {
 
@@ -68,17 +74,43 @@ function LoginPage() {
                     })
 
                 if (error) {
+
                     setError(
-                        'לא ניתן להתחבר. בדקי את הפרטים ואת אישור הדוא״ל.'
+                        error.code === 'email_not_confirmed'
+                            ? 'יש לאמת את כתובת הדוא״ל לפני ההתחברות.'
+                            : 'כתובת הדוא״ל או הסיסמה שגויות.'
                     )
                 }
             }
 
-        } catch {
+        } catch (err) {
 
-            setError(
-                'אירעה תקלה בחיבור. נסי שוב מאוחר יותר.'
-            )
+            const code =
+                typeof err === 'object' &&
+                    err !== null &&
+                    'code' in err
+                    ? err.code
+                    : null
+
+            if (
+                code === 'over_email_send_rate_limit' ||
+                code === 'over_request_rate_limit'
+            ) {
+
+                setError(
+                    'נשלחו יותר מדי בקשות. נסי שוב מאוחר יותר.'
+                )
+
+            } else if (code === 'weak_password') {
+
+                setError('יש לבחור סיסמה חזקה יותר.')
+
+            } else {
+
+                setError(
+                    'לא הצלחנו להשלים את הפעולה. נסי שוב מאוחר יותר.'
+                )
+            }
 
         } finally {
 
@@ -86,17 +118,181 @@ function LoginPage() {
         }
     }
 
-    function switchMode() {
+    if (notice === 'already_exists') {
 
-        setMode(previous =>
-            previous === 'login'
-                ? 'register'
-                : 'login'
+        return (
+            <main className="auth-page" dir="rtl">
+
+                <div className="auth-card">
+
+                    <div className="auth-brand">
+                        SafeNews
+                    </div>
+
+                    <p className="auth-tagline" dir="ltr">
+                        Same reality. Different experience.
+                    </p>
+
+                    <div
+                        className="auth-status-icon"
+                        aria-hidden="true"
+                    >
+                        !
+                    </div>
+
+                    <div role="status">
+
+                        <h1>כבר קיים חשבון במערכת</h1>
+
+                        <p>
+                            כתובת הדוא״ל שהזנת
+                            כבר רשומה ל־SafeNews.
+                        </p>
+
+                        <p
+                            className="auth-email-address"
+                            dir="ltr"
+                        >
+                            {email.trim()}
+                        </p>
+
+                        <p>
+                            אין צורך להירשם מחדש.
+                            ניתן להתחבר לחשבון הקיים
+                            או לאפס את הסיסמה.
+                        </p>
+
+                    </div>
+
+                    <button
+                        className="primary-button"
+                        type="button"
+                        onClick={() => changeMode('login')}
+                    >
+                        מעבר להתחברות
+                    </button>
+
+                    <button
+                        className="auth-switch"
+                        type="button"
+                        onClick={() => changeMode('reset')}
+                        style={{
+                            display: 'block',
+                            width: '100%',
+                            border: '1px solid #397b69',
+                            borderRadius: '10px',
+                            padding: '12px',
+                        }}
+                    >
+                        שכחתי סיסמה
+                    </button>
+
+                    <button
+                        className="auth-switch"
+                        type="button"
+                        onClick={() => {
+                            setEmail('')
+                            changeMode('register')
+                        }}
+                    >
+                        הרשמה עם כתובת דוא״ל אחרת
+                    </button>
+
+                </div>
+
+            </main>
         )
+    }
 
-        setError('')
-        setMessage('')
-        setPassword('')
+    if (notice) {
+
+        const reset = notice === 'reset_pending'
+        const pending = notice !== 'confirmed'
+
+        return (
+            <main className="auth-page" dir="rtl">
+
+                <div className="auth-card">
+
+                    <div className="auth-brand">
+                        SafeNews
+                    </div>
+
+                    <p className="auth-tagline" dir="ltr">
+                        Same reality. Different experience.
+                    </p>
+
+                    <div
+                        className="auth-status-icon"
+                        aria-hidden="true"
+                    >
+                        {pending ? '✉' : '✓'}
+                    </div>
+
+                    <div role="status">
+
+                        <h1>
+                            {pending
+                                ? 'בדקי את תיבת הדוא״ל'
+                                : 'אפשר להתחבר לחשבון'}
+                        </h1>
+
+                        {pending ? (
+                            <>
+                                <p>
+                                    {reset
+                                        ? 'אם קיים חשבון מתאים, יישלח קישור לאיפוס הסיסמה לכתובת:'
+                                        : 'בקשת ההרשמה התקבלה. אם נדרש אימות, יישלח מייל לכתובת:'}
+                                </p>
+
+                                <p
+                                    className="auth-email-address"
+                                    dir="ltr"
+                                >
+                                    {email.trim()}
+                                </p>
+
+                                <p>
+                                    {reset
+                                        ? 'לחצי על הקישור במייל כדי לבחור סיסמה חדשה.'
+                                        : 'לחצי על קישור האימות כדי להשלים את ההרשמה.'}
+                                </p>
+
+                                <p className="auth-hint">
+                                    לא קיבלת מייל?
+                                    בדקי גם בתיקיית הספאם.
+                                </p>
+                            </>
+                        ) : (
+                            <p>
+                                כעת אפשר להתחבר לחשבון.
+                            </p>
+                        )}
+
+                    </div>
+
+                    <button
+                        className="primary-button"
+                        type="button"
+                        onClick={() => changeMode('login')}
+                    >
+                        חזרה להתחברות
+                    </button>
+
+                    {!reset && (
+                        <button
+                            className="auth-switch"
+                            type="button"
+                            onClick={() => changeMode('reset')}
+                        >
+                            כבר יש לך חשבון? שכחת סיסמה?
+                        </button>
+                    )}
+
+                </div>
+
+            </main>
+        )
     }
 
     return (
@@ -113,13 +309,17 @@ function LoginPage() {
                 </p>
 
                 <h1>
-                    {isRegister
-                        ? 'יצירת חשבון'
-                        : 'ברוכה הבאה'}
+                    {isReset
+                        ? 'שכחת את הסיסמה?'
+                        : isRegister
+                            ? 'יצירת חשבון'
+                            : 'ברוכה הבאה'}
                 </h1>
 
                 <p>
-                    החדשות שלך, בדרך שמתאימה לך.
+                    {isReset
+                        ? 'הזיני את כתובת הדוא״ל ונשלח לך קישור לאיפוס הסיסמה, אם קיים חשבון מתאים.'
+                        : 'החדשות שלך, בדרך שמתאימה לך.'}
                 </p>
 
                 <form
@@ -133,38 +333,69 @@ function LoginPage() {
 
                     <input
                         id="auth-email"
+                        name="email"
                         type="email"
                         value={email}
                         onChange={event =>
                             setEmail(event.target.value)
                         }
-                        autoComplete="email"
-                        disabled={loading}
-                        required
-                    />
-
-                    <label htmlFor="auth-password">
-                        סיסמה
-                    </label>
-
-                    <input
-                        id="auth-password"
-                        type="password"
-                        value={password}
-                        onChange={event =>
-                            setPassword(event.target.value)
-                        }
-                        minLength={
-                            isRegister ? 8 : undefined
-                        }
                         autoComplete={
-                            isRegister
-                                ? 'new-password'
-                                : 'current-password'
+                            mode === 'login'
+                                ? 'username'
+                                : 'email'
                         }
                         disabled={loading}
                         required
                     />
+
+                    {!isReset && (
+                        <>
+                            <label htmlFor="auth-password">
+                                סיסמה
+                            </label>
+
+                            <input
+                                id="auth-password"
+                                name="password"
+                                type="password"
+                                value={password}
+                                onChange={event =>
+                                    setPassword(event.target.value)
+                                }
+                                minLength={
+                                    isRegister ? 8 : undefined
+                                }
+                                autoComplete={
+                                    isRegister
+                                        ? 'new-password'
+                                        : 'current-password'
+                                }
+                                disabled={loading}
+                                required
+                            />
+
+                            {isRegister && (
+                                <p className="auth-hint">
+                                    לפחות 8 תווים.
+                                    ניתן להשתמש בהצעת הסיסמה
+                                    של מנהל הסיסמאות בדפדפן.
+                                </p>
+                            )}
+
+                            <button
+                                className="auth-switch"
+                                type="button"
+                                disabled={loading}
+                                onClick={() => changeMode('reset')}
+                                style={{
+                                    marginTop: '4px',
+                                    textAlign: 'right',
+                                }}
+                            >
+                                שכחתי סיסמה
+                            </button>
+                        </>
+                    )}
 
                     {error && (
                         <p
@@ -175,12 +406,6 @@ function LoginPage() {
                         </p>
                     )}
 
-                    {message && (
-                        <p role="status">
-                            {message}
-                        </p>
-                    )}
-
                     <button
                         className="primary-button"
                         type="submit"
@@ -188,9 +413,11 @@ function LoginPage() {
                     >
                         {loading
                             ? 'מתבצע חיבור...'
-                            : isRegister
-                                ? 'הרשמה'
-                                : 'התחברות'}
+                            : isReset
+                                ? 'שליחת קישור לאיפוס סיסמה'
+                                : isRegister
+                                    ? 'הרשמה'
+                                    : 'התחברות'}
                     </button>
 
                 </form>
@@ -199,11 +426,19 @@ function LoginPage() {
                     className="auth-switch"
                     type="button"
                     disabled={loading}
-                    onClick={switchMode}
+                    onClick={() =>
+                        changeMode(
+                            mode === 'login'
+                                ? 'register'
+                                : 'login'
+                        )
+                    }
                 >
-                    {isRegister
-                        ? 'כבר יש לך חשבון? התחברי'
-                        : 'עדיין אין לך חשבון? הירשמי'}
+                    {isReset
+                        ? 'חזרה להתחברות'
+                        : isRegister
+                            ? 'כבר יש לך חשבון? התחברי'
+                            : 'עדיין אין לך חשבון? הירשמי'}
                 </button>
 
             </div>

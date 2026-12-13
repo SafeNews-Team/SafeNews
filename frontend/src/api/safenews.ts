@@ -1,3 +1,5 @@
+import { supabase } from './supabase';
+
 const API_URL = "http://127.0.0.1:8000";
 
 export interface ApiPreferences {
@@ -30,7 +32,12 @@ export async function getPersonalizedPreview(
     preferences: ApiPreferences,
     signal?: AbortSignal
 ): Promise<PreviewResult> {
+    const { data: { session }, error } =
+        await supabase.auth.getSession();
 
+    if (error || !session) {
+        throw new Error("Authentication required");
+    }
     const response = await fetch(
         `${API_URL}/api/dev/preview`,
         {
@@ -38,6 +45,7 @@ export async function getPersonalizedPreview(
 
             headers: {
                 "Content-Type": "application/json",
+                "Authorization": `Bearer ${session.access_token}`,
             },
 
             body: JSON.stringify(preferences),

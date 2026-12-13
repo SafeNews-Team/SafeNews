@@ -1,8 +1,9 @@
 """SafeNews local integration API."""
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
+from .auth import require_user
 
 from .algorithm.demo import load_demo, demo_rewrite
 from .algorithm.personalization import personalize_article
@@ -18,7 +19,7 @@ app.add_middleware(
         "http://127.0.0.1:5173"
     ],
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 
@@ -78,10 +79,19 @@ def health():
         "database": "connected"
     }
 
-
+@app.get("/api/auth/me")
+def authenticated_user(
+    user_id: str = Depends(require_user)
+):
+    return {
+        "authenticated": True,
+        "user_id": user_id,
+    }
 @app.post("/api/dev/preview")
-def preview(preferences: Preferences):
-
+def preview(
+    preferences: Preferences,
+    user_id: str = Depends(require_user)
+):
     fixture = load_demo()
 
     try:
