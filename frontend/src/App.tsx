@@ -40,6 +40,9 @@ function NewsApp() {
   const [selectedArticle, setSelectedArticle] =
     useState<Article | null>(null)
 
+  const showFeed =
+    activePage === 'feed' && selectedArticle === null
+
   function handleNavigate(page: Page) {
 
     setSelectedArticle(null)
@@ -74,7 +77,12 @@ function NewsApp() {
 
       <main className="main-content">
 
-        {activePage === 'feed' && !selectedArticle && (
+        <div
+          hidden={!showFeed}
+          style={{
+            display: showFeed ? undefined : 'none'
+          }}
+        >
           <FeedPage
             preferences={preferences}
             onOpenPreferences={() =>
@@ -82,7 +90,7 @@ function NewsApp() {
             }
             onOpenArticle={handleOpenArticle}
           />
-        )}
+        </div>
 
         {activePage === 'feed' && selectedArticle && (
           <ArticlePage
