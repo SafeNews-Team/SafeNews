@@ -1,11 +1,16 @@
+import logging
+from time import perf_counter
+
 from fastapi import Depends, HTTPException
 from fastapi.security import (
     HTTPBearer,
     HTTPAuthorizationCredentials,
 )
 
-from .database.database import get_db
+from .api_clients import get_auth_client as get_db
 
+
+logger = logging.getLogger("uvicorn.error")
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -14,6 +19,8 @@ def require_user(
     credentials: HTTPAuthorizationCredentials | None
     = Depends(bearer_scheme)
 ) -> str:
+
+    started = perf_counter()
 
     if credentials is None:
 
@@ -36,7 +43,12 @@ def require_user(
     try:
 
         db = get_db()
+
+        client_ready = perf_counter()
+
         response = db.auth.get_user(token)
+
+        verified = perf_counter()
 
     except Exception as exc:
 
@@ -61,5 +73,12 @@ def require_user(
             status_code=401,
             detail="Invalid user",
         )
+
+    logger.info(
+        "[PERF AUTH] Client: %.1f ms | Verify: %.1f ms | Total: %.1f ms",
+        (client_ready - started) * 1000,
+        (verified - client_ready) * 1000,
+        (perf_counter() - started) * 1000,
+    )
 
     return str(response.user.id)

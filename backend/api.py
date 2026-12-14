@@ -1,13 +1,18 @@
 """SafeNews local integration API."""
 
+import logging
+from time import perf_counter
+
 from fastapi import FastAPI, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
-from .auth import require_user
 
+from .auth import require_user
 from .algorithm.demo import load_demo, demo_rewrite
 from .algorithm.personalization import personalize_article
 
+
+logger = logging.getLogger("uvicorn.error")
 
 app = FastAPI(title="SafeNews API", version="0.1.0")
 
@@ -37,7 +42,7 @@ class Preferences(BaseModel):
 
 def db_client():
 
-    from .database.database import get_db
+    from .api_clients import get_read_client as get_db
 
     return get_db()
 
@@ -79,25 +84,38 @@ def health():
         "database": "connected"
     }
 
+
 @app.get("/api/auth/me")
 def authenticated_user(
     user_id: str = Depends(require_user)
 ):
+
     return {
         "authenticated": True,
         "user_id": user_id,
     }
+
+
 @app.post("/api/dev/preview")
 def preview(
     preferences: Preferences,
     user_id: str = Depends(require_user)
 ):
+
+    started = perf_counter()
+
     fixture = load_demo()
+
+    fixture_ready = perf_counter()
 
     try:
 
+        db = db_client()
+
+        client_ready = perf_counter()
+
         rows = (
-            db_client().table("articles")
+            db.table("articles")
             .select(
                 "id,title,original_text,"
                 "content_type,processing_allowed"
@@ -109,6 +127,8 @@ def preview(
             .execute()
             .data
         )
+
+        query_finished = perf_counter()
 
     except Exception:
 
@@ -138,6 +158,8 @@ def preview(
         "analysis": fixture["analysis"]
     }
 
+    algorithm_started = perf_counter()
+
     result = personalize_article(
         article,
         preferences.model_dump(),
@@ -152,6 +174,20 @@ def preview(
             status_code=422,
             detail="Demo adaptation failed"
         )
+
+    finished = perf_counter()
+
+    logger.info(
+        "[PERF PREVIEW] Fixture: %.1f ms | Client: %.1f ms | "
+        "DB Query: %.1f ms | Matching: %.1f ms | "
+        "Algorithm: %.1f ms | Total: %.1f ms",
+        (fixture_ready - started) * 1000,
+        (client_ready - fixture_ready) * 1000,
+        (query_finished - client_ready) * 1000,
+        (algorithm_started - query_finished) * 1000,
+        (finished - algorithm_started) * 1000,
+        (finished - started) * 1000,
+    )
 
     return {
         "preview_only": True,
