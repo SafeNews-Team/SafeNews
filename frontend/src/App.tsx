@@ -164,7 +164,7 @@ function AuthenticatedApp() {
 
       if (error) {
         setLogoutError(
-          'ההתנתקות נכשלה. נסי שוב.'
+          'ההתנתקות נכשלה. אפשר לנסות שוב.'
         )
       }
 
@@ -211,7 +211,7 @@ function AuthenticatedApp() {
           onClick={handleLogout}
         >
           {signingOut
-            ? 'מתנתקת...'
+            ? 'מתבצעת התנתקות...'
             : 'התנתקות'}
         </button>
 

@@ -33,7 +33,7 @@ function Header({ activePage, onNavigate }: HeaderProps) {
                             SafeNews
                         </span>
                         <p className="brand-tagline">
-                            החדשות שלך, בדרך שלך
+                            החדשות שלך. בדרך שלך.
                         </p>
                     </div>
                 </div>

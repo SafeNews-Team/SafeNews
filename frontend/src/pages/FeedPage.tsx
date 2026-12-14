@@ -88,8 +88,8 @@ function FeedPage({
                                 : `משפט ${change.sentence_id.slice(1)}`
 
                         return change.action === 'rewrite'
-                            ? `${target} נוסח מחדש`
-                            : `${target} הוסתר בהתאם לרגישות שלך`
+                            ? `${target} – ניסוח מחדש`
+                            : `${target} – הסתרה בהתאם לרגישות שלך`
                     }),
                 }
 
@@ -106,7 +106,7 @@ function FeedPage({
                 setResult({
                     key,
                     article: null,
-                    error: 'לא הצלחנו לקבל את הכתבה מהשרת.',
+                    error: 'לא הצלחנו לטעון את הכתבות.',
                 })
             })
 
@@ -140,7 +140,7 @@ function FeedPage({
                 <h1>העדכון היומי</h1>
 
                 <p>
-                    להישאר מעודכנת, בדרך שמתאימה לך.
+                    להישאר בעניינים, בדרך שלך.
                 </p>
             </div>
 
@@ -148,12 +148,12 @@ function FeedPage({
 
                 <h3>
                     {hasPreferences
-                        ? 'העדפות הקריאה שלך נשמרו למסך הנוכחי'
-                        : 'את בוחרת איך לקרוא את החדשות'}
+                        ? 'ההתאמה מבוססת על ההעדפות שלך'
+                        : 'החדשות שלך. בדרך שלך.'}
                 </h3>
 
                 <p>
-                    תוכלי לשנות את רמות הרגישות בכל עת.
+                    אפשר לשנות את רמות הרגישות בכל עת.
                 </p>
 
                 <button
@@ -190,7 +190,7 @@ function FeedPage({
 
             {loading && (
                 <p role="status">
-                    מתאימות עבורך את הכתבה...
+                    מתאימים עבורך את הכתבות...
                 </p>
             )}
 
@@ -205,7 +205,7 @@ function FeedPage({
                             setRetry(previous => previous + 1)
                         }
                     >
-                        נסי שוב
+                        ניסיון נוסף
                     </button>
 
                 </div>
