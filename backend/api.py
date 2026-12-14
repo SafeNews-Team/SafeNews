@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 
 from .auth import require_user
+from .deployment_config import get_allowed_origins
 from .algorithm.demo import load_demo, demo_rewrite
 from .algorithm.personalization import personalize_article
 
@@ -19,11 +20,8 @@ app = FastAPI(title="SafeNews API", version="0.1.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173"
-    ],
-    allow_methods=["GET", "POST"],
+    allow_origins=get_allowed_origins(),
+    allow_methods=["GET", "POST", "PUT"],
     allow_headers=["Content-Type", "Authorization"],
 )
 

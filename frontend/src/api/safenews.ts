@@ -1,6 +1,6 @@
 import { supabase } from './supabase';
 
-const API_URL = "http://127.0.0.1:8000";
+import { getApiUrl } from './config';
 
 export interface ApiPreferences {
     war_security: number;
@@ -39,7 +39,7 @@ export async function getPersonalizedPreview(
         throw new Error("Authentication required");
     }
     const response = await fetch(
-        `${API_URL}/api/dev/preview`,
+        `${getApiUrl()}/api/dev/preview`,
         {
             method: "POST",
 

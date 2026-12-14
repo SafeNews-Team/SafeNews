@@ -4,7 +4,7 @@ import type {
     SensitivityCategory
 } from '../types/preferences'
 
-const API_URL = 'http://127.0.0.1:8000'
+import { getApiUrl } from './config'
 
 export interface PreferencesSnapshot {
     preferences: Preferences
@@ -118,7 +118,7 @@ async function request(
     }
 
     const response = await fetch(
-        `${API_URL}${path}`,
+        `${getApiUrl()}${path}`,
         {
             method,
 
