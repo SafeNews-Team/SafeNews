@@ -1,0 +1,216 @@
+/* Article feedback component
+   All classes start with "article-feedback" so they don't affect other screens. */
+
+.article-feedback {
+  direction: rtl;
+  text-align: right;
+  background: #F6F8F5;
+  color: #233D35;
+  border: 1px solid #E5EEE8;
+  border-radius: 20px;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.article-feedback-title {
+  margin: 0;
+  color: #245E50;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.article-feedback-form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.article-feedback-fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.article-feedback-question {
+  padding: 0;
+  margin-bottom: 12px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #233D35;
+}
+
+.article-feedback-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* Each option is a radio button styled as a clickable card */
+
+.article-feedback-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px 16px;
+  background: #FFFFFF;
+  border: 2px solid #E5EEE8;
+  border-radius: 14px;
+  color: #233D35;
+  font-size: 15px;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.article-feedback-option:hover {
+  border-color: #397B69;
+}
+
+.article-feedback-option input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: #245E50;
+  cursor: pointer;
+}
+
+/* Clear marking of the selected option */
+.article-feedback-option:has(input:checked) {
+  background: #E5EEE8;
+  border-color: #245E50;
+  font-weight: 600;
+}
+
+/* Keyboard focus */
+.article-feedback-option:has(input:focus-visible) {
+  outline: 3px solid #397B69;
+  outline-offset: 2px;
+}
+
+.article-feedback-fieldset:disabled .article-feedback-option {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.article-feedback-learning-note {
+  margin: 0;
+  padding: 12px 16px;
+  background: #E5EEE8;
+  border-radius: 12px;
+  color: #233D35;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.article-feedback-error {
+  margin: 0;
+  padding: 12px 16px;
+  background: #FDECEC;
+  border: 1px solid #E3A1A1;
+  border-radius: 12px;
+  color: #8A1F1F;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.article-feedback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.article-feedback-submit,
+.article-feedback-skip {
+  min-height: 44px;
+  padding: 12px 24px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.article-feedback-submit {
+  border: none;
+  background: #245E50;
+  color: #FFFFFF;
+}
+
+.article-feedback-submit:hover:not(:disabled) {
+  background: #397B69;
+}
+
+.article-feedback-skip {
+  border: 1px solid #397B69;
+  background: transparent;
+  color: #245E50;
+}
+
+.article-feedback-skip:hover:not(:disabled) {
+  background: #E5EEE8;
+}
+
+.article-feedback-submit:focus-visible,
+.article-feedback-skip:focus-visible {
+  outline: 3px solid #397B69;
+  outline-offset: 2px;
+}
+
+.article-feedback-submit:disabled,
+.article-feedback-skip:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Success state */
+
+.article-feedback--success {
+  background: #E5EEE8;
+  border-color: #397B69;
+  align-items: center;
+}
+
+.article-feedback-success-message {
+  margin: 0;
+  color: #245E50;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+/* Mobile */
+
+@media (max-width: 600px) {
+  .article-feedback {
+    padding: 20px;
+  }
+
+  .article-feedback-options {
+    flex-direction: column;
+  }
+
+  .article-feedback-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .article-feedback-submit,
+  .article-feedback-skip {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .article-feedback-option,
+  .article-feedback-submit,
+  .article-feedback-skip {
+    transition: none;
+  }
+}
