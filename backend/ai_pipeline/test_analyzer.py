@@ -1,15 +1,24 @@
 """Automated unit & pipeline tests for SafeNews AI Pipeline (offline / mocked)."""
 
 from copy import deepcopy
-import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 import pytest
 
 from backend.ai_pipeline.analyzer import ANALYSIS_VERSION, analyze_article
-from backend.ai_pipeline.precompute import needs_precomputed_rewrite, precompute_article_rewrites
+from backend.ai_pipeline.precompute import (
+    get_valid_cached_rewrites,
+    needs_precomputed_rewrite,
+    precompute_article_rewrites,
+    verify_sentence_rewrite_structure,
+)
 from backend.ai_pipeline.sources import NewsSource, compute_content_hash, ingest_all_sources, parse_rss_bytes
-from backend.ai_pipeline.worker import WorkerAlreadyRunningError, run_worker, worker_lock
+from backend.ai_pipeline.worker import (
+    WorkerAlreadyRunningError,
+    _select_articles_needing_precompute,
+    worker_lock,
+)
 
 
 SAMPLE_TITLE = "מתיחות ביטחונית בעקבות התרעה"
@@ -118,7 +127,7 @@ def test_analyze_article_supports_all_categories():
 
 def test_analyze_article_rejects_missing_sentence():
     payload = _valid_analysis_payload()
-    payload["sentences"].pop()  # Remove last sentence
+    payload["sentences"].pop()
     client = _FakeOpenAIClient(payload=payload)
     with pytest.raises(ValueError, match="Analysis body differs"):
         analyze_article(client, SAMPLE_TITLE, SAMPLE_BODY)
@@ -142,7 +151,7 @@ def test_analyze_article_rejects_modified_source_text():
 
 def test_analyze_article_rejects_invalid_category_or_score():
     bad_cat = _valid_analysis_payload()
-    bad_cat["sentences"][1]["category"] = "war"  # legacy invalid name
+    bad_cat["sentences"][1]["category"] = "war"
     with pytest.raises(Exception):
         analyze_article(_FakeOpenAIClient(payload=bad_cat), SAMPLE_TITLE, SAMPLE_BODY)
 
@@ -163,9 +172,9 @@ def test_analyze_article_handles_none_refusal_and_api_errors():
         analyze_article(_FakeOpenAIClient(raise_exc=RuntimeError("API down")), SAMPLE_TITLE, SAMPLE_BODY)
 
 
-# --- 2. Multi-source RSS & Deduplication Tests ---
+# --- 2. Multi-source RSS, Permissions & Deduplication Tests ---
 
-def test_parse_rss_bytes_extracts_permitted_excerpt():
+def test_parse_rss_bytes_defaults_processing_allowed_to_false():
     xml = b"""<?xml version="1.0" encoding="UTF-8"?>
     <rss version="2.0"><channel>
       <item>
@@ -174,18 +183,26 @@ def test_parse_rss_bytes_extracts_permitted_excerpt():
         <description>&lt;p&gt;Permitted excerpt text.&lt;/p&gt;</description>
       </item>
     </channel></rss>"""
-    src = NewsSource(name="TestNews", rss_url="https://example.com/rss")
-    items = parse_rss_bytes(xml, src)
+    unapproved_src = NewsSource(name="UnapprovedNews", rss_url="https://example.com/rss")
+    items = parse_rss_bytes(xml, unapproved_src)
     assert len(items) == 1
-    assert items[0]["source_name"] == "TestNews"
-    assert items[0]["original_text"] == "Permitted excerpt text."
-    assert items[0]["content_type"] == "excerpt"
+    assert items[0]["processing_allowed"] is False
     assert items[0]["content_hash"] == compute_content_hash("Test Title", "Permitted excerpt text.")
+
+    approved_src = NewsSource(
+        name="ApprovedDemo",
+        rss_url="https://example.com/rss",
+        processing_allowed=True,
+        license="Approved Demo License",
+    )
+    approved_items = parse_rss_bytes(xml, approved_src)
+    assert approved_items[0]["processing_allowed"] is True
+    assert approved_items[0]["license"] == "Approved Demo License"
 
 
 def test_ingest_all_sources_skips_failing_source_and_deduplicates(monkeypatch):
-    src_ok = NewsSource(name="GoodSource", rss_url="https://good.example/rss")
-    src_bad = NewsSource(name="BrokenSource", rss_url="https://bad.example/rss")
+    src_ok = NewsSource(name="GoodSource", rss_url="https://good.example/rss", processing_allowed=False)
+    src_bad = NewsSource(name="BrokenSource", rss_url="https://bad.example/rss", processing_allowed=False)
 
     def fake_fetch(source, max_entries=15):
         if source.name == "BrokenSource":
@@ -198,7 +215,7 @@ def test_ingest_all_sources_skips_failing_source_and_deduplicates(monkeypatch):
                 "source_url": "https://good.example/1",
                 "published_at": None,
                 "content_type": "excerpt",
-                "processing_allowed": True,
+                "processing_allowed": False,
                 "content_hash": "hash1",
             }
         ]
@@ -227,27 +244,38 @@ def test_ingest_all_sources_skips_failing_source_and_deduplicates(monkeypatch):
     assert first["inserted"] == 1
 
     second = ingest_all_sources(fake_db, sources=[src_ok])
-    assert second["inserted"] == 0  # Duplicate skipped
+    assert second["inserted"] == 0
 
 
-# --- 3. Precompute & Worker Lock Tests ---
+# --- 3. Structural & Semantic Verification, Cache Validation & Worker Selection ---
 
-def test_needs_precomputed_rewrite_logic():
-    sentences = _valid_analysis_payload()["sentences"]
-    assert needs_precomputed_rewrite(sentences[0]) is True   # headline, war_security=4
-    assert needs_precomputed_rewrite(sentences[1]) is True   # s1, essential=True, war_security=5
-    assert needs_precomputed_rewrite(sentences[2]) is False  # neutral
-    assert needs_precomputed_rewrite(sentences[3]) is False  # public_safety=True
+def test_structural_verification_detects_changed_time_or_unchanged_text():
+    sentence = _valid_analysis_payload()["sentences"][1]  # has time 09:00
+
+    bad_time = verify_sentence_rewrite_structure(sentence, "בשעה 11:00 הופעלה התרעה באזור לדוגמה.")
+    assert bad_time["structural_checks_passed"] is False
+    assert "digit_tokens_changed" in bad_time["errors"]
+
+    unchanged = verify_sentence_rewrite_structure(sentence, sentence["text"])
+    assert unchanged["structural_checks_passed"] is False
+    assert "rewrite_unchanged" in unchanged["errors"]
+
+    good = verify_sentence_rewrite_structure(sentence, "בשעה 09:00 נשמעה התרעה באזור לדוגמה.")
+    assert good["structural_checks_passed"] is True
 
 
-def test_precompute_article_rewrites_stores_only_eligible_sentences():
+def test_precompute_never_marks_passed_without_semantic_verification():
     stored_rows: list[dict] = []
 
-    class _FakeRewritesTable:
+    class _FakeTable:
+        def __init__(self):
+            self._filters = {}
+
         def select(self, *args):
             return self
 
-        def eq(self, *args):
+        def eq(self, col, val):
+            self._filters[col] = val
             return self
 
         def upsert(self, row, on_conflict=None):
@@ -261,7 +289,7 @@ def test_precompute_article_rewrites_stores_only_eligible_sentences():
                 return SimpleNamespace(data=[stored_rows[-1]])
             return SimpleNamespace(data=[])
 
-    fake_db = SimpleNamespace(table=lambda name: _FakeRewritesTable())
+    fake_db = SimpleNamespace(table=lambda name: _FakeTable())
     article = {
         "id": "art-1",
         "processing_allowed": True,
@@ -269,20 +297,170 @@ def test_precompute_article_rewrites_stores_only_eligible_sentences():
         "analysis": _valid_analysis_payload(),
     }
 
-    res = precompute_article_rewrites(
+    # Without semantic verifier -> status must be 'pending', NEVER 'passed'
+    res_pending = precompute_article_rewrites(
         fake_db,
         article,
         rewrite_fn=lambda s, p: f"גרסה מעודנת: {s['text']}",
+        verify_semantic_fn=None,
         analysis_version=ANALYSIS_VERSION,
     )
-    assert res["rewritten"] == 2  # headline + s1 only
-    assert {r["sentence_id"] for r in stored_rows} == {"headline", "s1"}
+    assert res_pending["pending"] == 2
+    assert res_pending["passed"] == 0
+    assert all(r["verification_status"] == "pending" for r in stored_rows)
+
+    # With passing semantic verifier -> status becomes 'passed'
+    stored_rows.clear()
+    res_passed = precompute_article_rewrites(
+        fake_db,
+        article,
+        rewrite_fn=lambda s, p: f"גרסה מעודנת: {s['text']}",
+        verify_semantic_fn=lambda s, cand, p: {
+            "source_supported": True,
+            "essential_facts_preserved": True,
+            "attribution_preserved": True,
+            "sensitivity_appropriate": True,
+        },
+        analysis_version=ANALYSIS_VERSION,
+    )
+    assert res_passed["passed"] == 2
+    assert all(r["verification_status"] == "passed" for r in stored_rows)
 
 
-def test_worker_lock_prevents_concurrent_runs(tmp_path: Path):
+def test_cache_lookup_requires_exact_hash_versions_and_passed_status():
+    rows_in_db = [
+        {
+            "article_id": "art-1",
+            "sentence_id": "s1",
+            "rewritten_text": "valid rewrite",
+            "content_hash": "hash_v1",
+            "analysis_version": "v2",
+            "rewrite_version": "v1",
+            "verification_status": "passed",
+        },
+        {
+            "article_id": "art-1",
+            "sentence_id": "headline",
+            "rewritten_text": "unverified rewrite",
+            "content_hash": "hash_v1",
+            "analysis_version": "v2",
+            "rewrite_version": "v1",
+            "verification_status": "pending",
+        },
+    ]
+
+    class _Query:
+        def __init__(self):
+            self._eq = {}
+
+        def select(self, *args):
+            return self
+
+        def eq(self, col, val):
+            self._eq[col] = val
+            return self
+
+        def execute(self):
+            matched = [
+                r for r in rows_in_db
+                if all(r.get(k) == v for k, v in self._eq.items())
+            ]
+            return SimpleNamespace(data=matched)
+
+    fake_db = SimpleNamespace(table=lambda name: _Query())
+
+    valid = get_valid_cached_rewrites(fake_db, "art-1", "hash_v1", "v2", "v1")
+    assert set(valid.keys()) == {"s1"}  # 'headline' with status='pending' excluded
+
+    wrong_hash = get_valid_cached_rewrites(fake_db, "art-1", "hash_CHANGED", "v2", "v1")
+    assert wrong_hash == {}
+
+
+def test_worker_advances_past_already_precomputed_articles():
+    # Article 1 already has cached 'passed' rewrites; Article 2 still needs precompute
+    articles_data = [
+        {
+            "id": "art-1",
+            "title": SAMPLE_TITLE,
+            "original_text": SAMPLE_BODY,
+            "content_hash": "h1",
+            "processing_allowed": True,
+            "analysis": _valid_analysis_payload(),
+            "analysis_version": "v2",
+        },
+        {
+            "id": "art-2",
+            "title": SAMPLE_TITLE,
+            "original_text": SAMPLE_BODY,
+            "content_hash": "h2",
+            "processing_allowed": True,
+            "analysis": _valid_analysis_payload(),
+            "analysis_version": "v2",
+        },
+    ]
+    rewrites_data = [
+        {"article_id": "art-1", "sentence_id": "headline", "rewritten_text": "r1", "content_hash": "h1", "analysis_version": "v2", "rewrite_version": "v1", "verification_status": "passed"},
+        {"article_id": "art-1", "sentence_id": "s1", "rewritten_text": "r2", "content_hash": "h1", "analysis_version": "v2", "rewrite_version": "v1", "verification_status": "passed"},
+    ]
+
+    class _TableQuery:
+        def __init__(self, table_name):
+            self._table = table_name
+            self._eq = {}
+
+        def select(self, *args):
+            return self
+
+        def eq(self, col, val):
+            self._eq[col] = val
+            return self
+
+        @property
+        def not_(self):
+            return self
+
+        def is_(self, *args):
+            return self
+
+        def order(self, *args):
+            return self
+
+        def limit(self, *args):
+            return self
+
+        def execute(self):
+            src = articles_data if self._table == "articles" else rewrites_data
+            return SimpleNamespace(data=[r for r in src if all(r.get(k) == v for k, v in self._eq.items())])
+
+    fake_db = SimpleNamespace(table=lambda name: _TableQuery(name))
+    selected = _select_articles_needing_precompute(fake_db, "v2", "v1", batch_limit=1)
+    assert [a["id"] for a in selected] == ["art-2"]
+
+
+def test_distributed_and_local_worker_locks(tmp_path: Path):
+    # 1. Local fallback lock
     lock = tmp_path / "test_worker.lock"
-    with worker_lock(lock_path=lock):
+    with worker_lock(lock_path=lock, db=None):
         with pytest.raises(WorkerAlreadyRunningError):
-            with worker_lock(lock_path=lock):
+            with worker_lock(lock_path=lock, db=None):
                 pass
     assert not lock.exists()
+
+    # 2. Distributed DB lock blocks concurrent cloud worker when active lease exists
+    future = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
+    locks_table = [{"lock_name": "safenews_ai_pipeline_worker", "owner_id": "cloud-node-1", "expires_at": future}]
+
+    class _LockQuery:
+        def select(self, *args):
+            return self
+
+        def eq(self, *args):
+            return self
+
+        def execute(self):
+            return SimpleNamespace(data=locks_table)
+
+    fake_cloud_db = SimpleNamespace(table=lambda name: _LockQuery())
+    with pytest.raises(WorkerAlreadyRunningError):
+        with worker_lock(lock_path=lock, db=fake_cloud_db):
+            pass

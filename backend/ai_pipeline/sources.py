@@ -1,7 +1,7 @@
 """Multi-source RSS ingestion for SafeNews.
 
-Reuses the team's permitted-excerpt rules and deduplication contract
-(source_url + content_hash upsert) across multiple Israeli news feeds.
+Enforces explicit per-source processing permissions (defaulting to False),
+permitted-excerpt rules, and deduplication (source_url + content_hash).
 """
 
 from dataclasses import dataclass
@@ -23,30 +23,42 @@ class NewsSource:
     name: str
     rss_url: str
     full_text_allowed: bool = False
+    processing_allowed: bool = False
+    license: str | None = None
+    attribution: str | None = None
     enabled: bool = True
 
 
-# Default permitted Israeli news RSS feeds (excerpts only unless explicitly allowed)
+# Default Israeli news RSS feeds.
+# processing_allowed remains False until explicit content licensing is approved.
 DEFAULT_SOURCES: list[NewsSource] = [
     NewsSource(
         name="Ynet",
         rss_url="https://www.ynet.co.il/Integration/StoryRss2.xml",
         full_text_allowed=False,
+        processing_allowed=False,
+        attribution="Ynet RSS excerpt",
     ),
     NewsSource(
         name="Kan News",
         rss_url="https://www.kan.org.il/lobby/kan-news/rss/",
         full_text_allowed=False,
+        processing_allowed=False,
+        attribution="Kan News RSS excerpt",
     ),
     NewsSource(
         name="Walla News",
         rss_url="https://rss.walla.co.il/feed/1",
         full_text_allowed=False,
+        processing_allowed=False,
+        attribution="Walla News RSS excerpt",
     ),
     NewsSource(
         name="Mako / N12",
         rss_url="https://rcs.mako.co.il/rss/news-military.xml",
         full_text_allowed=False,
+        processing_allowed=False,
+        attribution="Mako / N12 RSS excerpt",
     ),
 ]
 
@@ -61,9 +73,9 @@ def _is_valid_http_url(value: str | None) -> bool:
 
 
 def compute_content_hash(title: str, text: str) -> str:
-    """Deterministic SHA-256 hash used to detect duplicate article versions."""
-    normalized = f"{title.strip()}|{text.strip()}".encode("utf-8")
-    return hashlib.sha256(normalized).hexdigest()
+    """Deterministic hash matching DB generated column md5(title || '\\n' || original_text)."""
+    normalized = f"{title}\n{text}".encode("utf-8")
+    return hashlib.md5(normalized).hexdigest()
 
 
 def parse_rss_bytes(raw_bytes: bytes, source: NewsSource, max_entries: int = 20) -> list[dict[str, Any]]:
@@ -101,6 +113,9 @@ def parse_rss_bytes(raw_bytes: bytes, source: NewsSource, max_entries: int = 20)
             else None
         )
 
+        # Explicit source permission is required; never default unapproved content to True
+        is_permitted = bool(source.processing_allowed)
+
         articles.append(
             {
                 "title": title,
@@ -109,7 +124,9 @@ def parse_rss_bytes(raw_bytes: bytes, source: NewsSource, max_entries: int = 20)
                 "source_url": link,
                 "published_at": published_at,
                 "content_type": "full" if full else "excerpt",
-                "processing_allowed": True,
+                "processing_allowed": is_permitted,
+                "license": source.license,
+                "attribution": source.attribution or source.name,
                 "content_hash": compute_content_hash(title, text),
             }
         )
@@ -161,7 +178,7 @@ def ingest_all_sources(
             summary["fetched"] += len(items)
 
             for row in items:
-                # Exclude content_hash if DB trigger computes it, or send as-is if column is writable
+                # content_hash is a GENERATED ALWAYS column in Postgres
                 db_row = {k: v for k, v in row.items() if k != "content_hash"}
                 res = (
                     db.table("articles")
