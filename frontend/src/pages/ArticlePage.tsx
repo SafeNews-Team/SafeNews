@@ -1,16 +1,36 @@
 import { useState } from 'react'
+
 import type { Article } from '../types/article'
 import { categoryLabels } from '../types/article'
+
+import ArticleFeedback from '../components/ArticleFeedback'
+import type { FeedbackPayload } from '../api/user'
 
 interface ArticlePageProps {
     article: Article
     onBack: () => void
+    learningEnabled: boolean
 }
 
-function ArticlePage({ article, onBack }: ArticlePageProps) {
+function ArticlePage({
+    article,
+    onBack,
+    learningEnabled,
+}: ArticlePageProps) {
 
     const [showChanges, setShowChanges] =
         useState(false)
+
+    const [feedbackPreview, setFeedbackPreview] =
+        useState<FeedbackPayload | null>(null)
+
+    async function handleFeedback(
+        feedback: FeedbackPayload
+    ): Promise<void> {
+
+        // Temporary preview until database integration
+        setFeedbackPreview(feedback)
+    }
 
     return (
         <section className="page article-page">
@@ -120,6 +140,49 @@ function ArticlePage({ article, onBack }: ArticlePageProps) {
                         )}
 
                     </div>
+                )}
+
+            </div>
+
+            <div style={{ marginTop: '28px' }}>
+
+                {!feedbackPreview ? (
+                    <>
+                        <p className="article-feedback-learning-note">
+                            מצב הדגמה — המשוב אינו נשמר
+                            ואינו משנה את ההעדפות שלך.
+                        </p>
+
+                        <ArticleFeedback
+                            articleId={article.id}
+                            learningEnabled={learningEnabled}
+                            onSubmit={handleFeedback}
+                        />
+                    </>
+                ) : (
+                    <section
+                        className="article-feedback article-feedback--success"
+                        role="status"
+                    >
+                        <p className="article-feedback-success-message">
+                            תודה על המשוב!
+                        </p>
+
+                        <p>
+                            ההדגמה הושלמה.
+                            המשוב לא נשמר בחשבון.
+                        </p>
+
+                        <button
+                            type="button"
+                            className="article-feedback-skip"
+                            onClick={() =>
+                                setFeedbackPreview(null)
+                            }
+                        >
+                            ניסיון נוסף
+                        </button>
+                    </section>
                 )}
 
             </div>

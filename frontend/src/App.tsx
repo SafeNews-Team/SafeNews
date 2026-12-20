@@ -96,6 +96,7 @@ function NewsApp() {
           <ArticlePage
             key={selectedArticle.id}
             article={selectedArticle}
+            learningEnabled={previewConsents.auto_learning_enabled}
             onBack={() =>
               handleNavigate('feed')
             }
