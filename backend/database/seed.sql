@@ -1,3 +1,4 @@
+-- Fresh isolated database only; synthetic demos cover all three sensitivity categories.
 BEGIN;
 INSERT INTO public.users (id, display_name, war_security, sexual_harm_violence, body_image)
 VALUES
