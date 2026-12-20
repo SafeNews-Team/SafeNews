@@ -1,10 +1,12 @@
 import { supabase } from './supabase'
+
 import type {
     Preferences,
-    SensitivityCategory
+    SensitivityCategory,
 } from '../types/preferences'
 
 import { getApiUrl } from './config'
+
 
 export interface PreferencesSnapshot {
     preferences: Preferences
@@ -13,10 +15,12 @@ export interface PreferencesSnapshot {
     reading_history_enabled: boolean
 }
 
+
 export type FeedbackRating =
     | 'too_sensitive'
     | 'just_right'
     | 'too_filtered'
+
 
 export interface FeedbackPayload {
     article_id: string
@@ -24,12 +28,14 @@ export interface FeedbackPayload {
     rating: FeedbackRating
 }
 
+
 export interface FeedbackResponse
     extends PreferencesSnapshot {
 
     preferences_changed: boolean
     duplicate: boolean
 }
+
 
 export class UserApiError extends Error {
 
@@ -42,6 +48,7 @@ export class UserApiError extends Error {
     }
 }
 
+
 function isRecord(
     value: unknown
 ): value is Record<string, unknown> {
@@ -52,6 +59,7 @@ function isRecord(
         !Array.isArray(value)
     )
 }
+
 
 function isPreferences(
     value: unknown
@@ -65,7 +73,7 @@ function isPreferences(
     return [
         'war_security',
         'sexual_harm_violence',
-        'body_image'
+        'body_image',
     ].every(key => {
 
         const score = value[key]
@@ -78,6 +86,7 @@ function isPreferences(
         )
     })
 }
+
 
 function parseSnapshot(
     value: unknown
@@ -103,6 +112,7 @@ function parseSnapshot(
     }
 }
 
+
 async function request(
     path: string,
     method: 'GET' | 'PUT' | 'POST',
@@ -110,8 +120,10 @@ async function request(
     signal?: AbortSignal
 ): Promise<unknown> {
 
-    const { data: { session }, error } =
-        await supabase.auth.getSession()
+    const {
+        data: { session },
+        error,
+    } = await supabase.auth.getSession()
 
     if (error || !session) {
         throw new UserApiError(401)
@@ -143,9 +155,12 @@ async function request(
     return response.json()
 }
 
+
+// Load saved preferences
+
 export async function getPreferences(
     signal?: AbortSignal
-) {
+): Promise<PreferencesSnapshot> {
 
     return parseSnapshot(
         await request(
@@ -157,11 +172,14 @@ export async function getPreferences(
     )
 }
 
+
+// Save sensitivity preferences
+
 export async function savePreferences(
     preferences: Preferences,
     expectedVersion: number,
     signal?: AbortSignal
-) {
+): Promise<PreferencesSnapshot> {
 
     return parseSnapshot(
         await request(
@@ -176,12 +194,15 @@ export async function savePreferences(
     )
 }
 
+
+// Save privacy settings
+
 export async function saveConsents(
     autoLearningEnabled: boolean,
     readingHistoryEnabled: boolean,
     expectedVersion: number,
     signal?: AbortSignal
-) {
+): Promise<PreferencesSnapshot> {
 
     return parseSnapshot(
         await request(
@@ -196,6 +217,9 @@ export async function saveConsents(
         )
     )
 }
+
+
+// Submit article feedback
 
 export async function submitFeedback(
     feedback: FeedbackPayload,
@@ -227,4 +251,26 @@ export async function submitFeedback(
         preferences_changed: data.preferences_changed,
         duplicate: data.duplicate,
     }
+}
+
+
+// Record article opening
+
+export async function recordOpen(
+    articleId: string
+): Promise<boolean> {
+
+    const data = await request(
+        `/api/articles/${encodeURIComponent(articleId)}/open`,
+        'POST'
+    )
+
+    if (
+        !isRecord(data) ||
+        typeof data.saved !== 'boolean'
+    ) {
+        throw new Error('Invalid history response')
+    }
+
+    return data.saved
 }

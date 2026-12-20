@@ -4,33 +4,41 @@ import type { Article } from '../types/article'
 import { categoryLabels } from '../types/article'
 
 import ArticleFeedback from '../components/ArticleFeedback'
+
 import type { FeedbackPayload } from '../api/user'
+
 
 interface ArticlePageProps {
     article: Article
     onBack: () => void
     learningEnabled: boolean
+    onFeedback: (payload: FeedbackPayload) => Promise<string>
 }
+
 
 function ArticlePage({
     article,
     onBack,
     learningEnabled,
+    onFeedback,
 }: ArticlePageProps) {
 
     const [showChanges, setShowChanges] =
         useState(false)
 
-    const [feedbackPreview, setFeedbackPreview] =
-        useState<FeedbackPayload | null>(null)
+    const [message, setMessage] =
+        useState('')
+
 
     async function handleFeedback(
         feedback: FeedbackPayload
     ): Promise<void> {
 
-        // Temporary preview until database integration
-        setFeedbackPreview(feedback)
+        const result = await onFeedback(feedback)
+
+        setMessage(result)
     }
+
 
     return (
         <section className="page article-page">
@@ -43,6 +51,7 @@ function ArticlePage({
                 → חזרה לחדשות שלי
             </button>
 
+
             <div className="article-meta">
 
                 <span className="article-category">
@@ -50,6 +59,7 @@ function ArticlePage({
                 </span>
 
                 {article.published_at && (
+
                     <time dateTime={article.published_at}>
                         {new Date(
                             article.published_at
@@ -57,9 +67,11 @@ function ArticlePage({
                             timeZone: 'Asia/Jerusalem',
                         })}
                     </time>
+
                 )}
 
             </div>
+
 
             <div className="page-heading">
 
@@ -68,6 +80,7 @@ function ArticlePage({
                 <p>{article.source}</p>
 
             </div>
+
 
             <div className="adaptation-banner">
 
@@ -85,13 +98,19 @@ function ArticlePage({
 
             </div>
 
+
             <div className="article-body">
 
                 {article.body.map((paragraph, index) => (
-                    <p key={index}>{paragraph}</p>
+
+                    <p key={index}>
+                        {paragraph}
+                    </p>
+
                 ))}
 
             </div>
+
 
             <div className="content-card transparency-card">
 
@@ -103,7 +122,10 @@ function ArticlePage({
                         setShowChanges(previous => !previous)
                     }
                 >
-                    <span>מה השתנה בכתבה?</span>
+
+                    <span>
+                        מה השתנה בכתבה?
+                    </span>
 
                     <span aria-hidden="true">
                         {showChanges ? '−' : '+'}
@@ -111,11 +133,15 @@ function ArticlePage({
 
                 </button>
 
+
                 {showChanges && (
+
                     <div className="transparency-details">
 
                         {article.changes.length > 0 ? (
+
                             <>
+
                                 <p>
                                     בוצעו {article.changes.length} שינויים.
                                 </p>
@@ -124,33 +150,56 @@ function ArticlePage({
 
                                     {article.changes.map(
                                         (change, index) => (
+
                                             <li key={index}>
                                                 {change}
                                             </li>
+
                                         )
                                     )}
 
                                 </ul>
+
                             </>
+
                         ) : (
+
                             <p>
                                 בהתאם להעדפות שלך,
                                 לא נדרשה התאמה של הכתבה.
                             </p>
+
                         )}
 
                     </div>
+
                 )}
 
             </div>
 
+
             <div style={{ marginTop: '28px' }}>
 
-                {!feedbackPreview ? (
+                {message ? (
+
+                    <section
+                        className="article-feedback article-feedback--success"
+                        role="status"
+                    >
+
+                        <p className="article-feedback-success-message">
+                            {message}
+                        </p>
+
+                    </section>
+
+                ) : (
+
                     <>
+
                         <p className="article-feedback-learning-note">
-                            מצב הדגמה — המשוב אינו נשמר
-                            ואינו משנה את ההעדפות שלך.
+                            המשוב יישמר בחשבון שלך גם כשהלמידה כבויה.
+                            אפשר לדלג על השליחה.
                         </p>
 
                         <ArticleFeedback
@@ -158,31 +207,9 @@ function ArticlePage({
                             learningEnabled={learningEnabled}
                             onSubmit={handleFeedback}
                         />
+
                     </>
-                ) : (
-                    <section
-                        className="article-feedback article-feedback--success"
-                        role="status"
-                    >
-                        <p className="article-feedback-success-message">
-                            תודה על המשוב!
-                        </p>
 
-                        <p>
-                            ההדגמה הושלמה.
-                            המשוב לא נשמר בחשבון.
-                        </p>
-
-                        <button
-                            type="button"
-                            className="article-feedback-skip"
-                            onClick={() =>
-                                setFeedbackPreview(null)
-                            }
-                        >
-                            ניסיון נוסף
-                        </button>
-                    </section>
                 )}
 
             </div>

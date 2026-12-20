@@ -1,6 +1,8 @@
-"""User API routes. Persistence is injected, not implemented here."""
+"""SafeNews authenticated user API routes."""
 
+from uuid import UUID
 from typing import Callable, Protocol, TypeVar
+
 from fastapi import APIRouter, Depends, HTTPException
 
 from .user_contracts import (
@@ -15,20 +17,33 @@ from .user_contracts import (
 class UserService(Protocol):
 
     def get_preferences(
-        self, user_id: str
+        self,
+        user_id: str
     ) -> PreferencesSnapshot: ...
 
     def update_preferences(
-        self, user_id: str, request: PreferencesUpdate
+        self,
+        user_id: str,
+        request: PreferencesUpdate
     ) -> PreferencesSnapshot: ...
 
     def update_consents(
-        self, user_id: str, request: ConsentUpdate
+        self,
+        user_id: str,
+        request: ConsentUpdate
     ) -> PreferencesSnapshot: ...
 
     def submit_feedback(
-        self, user_id: str, request: FeedbackRequest
+        self,
+        user_id: str,
+        request: FeedbackRequest
     ) -> FeedbackResponse: ...
+
+    def save_reading_event(
+        self,
+        user_id: str,
+        article_id: str
+    ) -> bool: ...
 
 
 class VersionConflict(Exception):
@@ -46,35 +61,39 @@ class UserServiceUnavailable(Exception):
 def get_user_service() -> UserService:
 
     raise HTTPException(
-        503,
-        'User storage is not configured'
+        status_code=503,
+        detail="User storage is not configured"
     )
 
 
-T = TypeVar('T')
+T = TypeVar("T")
 
 
 def call_service(operation: Callable[[], T]) -> T:
 
     try:
+
         return operation()
 
     except VersionConflict:
+
         raise HTTPException(
-            409,
-            'Preferences have changed; reload and retry'
+            status_code=409,
+            detail="Preferences have changed; reload and retry"
         ) from None
 
     except UserDataNotFound:
+
         raise HTTPException(
-            404,
-            'Requested data not found'
+            status_code=404,
+            detail="Requested data not found"
         ) from None
 
     except UserServiceUnavailable:
+
         raise HTTPException(
-            503,
-            'User service unavailable'
+            status_code=503,
+            detail="User service unavailable"
         ) from None
 
 
@@ -83,12 +102,12 @@ def create_user_router(
 ) -> APIRouter:
 
     router = APIRouter(
-        prefix='/api',
-        tags=['User']
+        prefix="/api",
+        tags=["User"]
     )
 
     @router.get(
-        '/preferences',
+        "/preferences",
         response_model=PreferencesSnapshot
     )
     def get_preferences(
@@ -101,7 +120,7 @@ def create_user_router(
         )
 
     @router.put(
-        '/preferences',
+        "/preferences",
         response_model=PreferencesSnapshot
     )
     def update_preferences(
@@ -112,12 +131,13 @@ def create_user_router(
 
         return call_service(
             lambda: service.update_preferences(
-                user_id, request
+                user_id,
+                request
             )
         )
 
     @router.put(
-        '/consents',
+        "/consents",
         response_model=PreferencesSnapshot
     )
     def update_consents(
@@ -128,12 +148,13 @@ def create_user_router(
 
         return call_service(
             lambda: service.update_consents(
-                user_id, request
+                user_id,
+                request
             )
         )
 
     @router.post(
-        '/feedback',
+        "/feedback",
         response_model=FeedbackResponse
     )
     def submit_feedback(
@@ -144,8 +165,29 @@ def create_user_router(
 
         return call_service(
             lambda: service.submit_feedback(
-                user_id, request
+                user_id,
+                request
             )
         )
+
+    @router.post(
+        "/articles/{article_id}/open"
+    )
+    def record_open(
+        article_id: UUID,
+        user_id: str = Depends(require_user),
+        service: UserService = Depends(get_user_service),
+    ):
+
+        saved = call_service(
+            lambda: service.save_reading_event(
+                user_id,
+                str(article_id)
+            )
+        )
+
+        return {
+            "saved": saved
+        }
 
     return router

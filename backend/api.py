@@ -1,28 +1,63 @@
-"""SafeNews local integration API."""
+"""SafeNews integration API."""
 
 import logging
+
 from time import perf_counter
 
 from fastapi import FastAPI, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from .auth import require_user
+
+from .user_routes import (
+    create_user_router,
+    get_user_service,
+)
+
+from .user_binding import configured_service
+
 from .deployment_config import get_allowed_origins
-from .algorithm.demo import load_demo, demo_rewrite
+
+from .algorithm.demo import (
+    load_demo,
+    demo_rewrite,
+)
+
 from .algorithm.personalization import personalize_article
 
 
 logger = logging.getLogger("uvicorn.error")
 
-app = FastAPI(title="SafeNews API", version="0.1.0")
 
+app = FastAPI(
+    title="SafeNews API",
+    version="0.1.0"
+)
+
+
+# Connect authenticated user routes.
+
+app.include_router(
+    create_user_router(require_user)
+)
+
+app.dependency_overrides[
+    get_user_service
+] = configured_service
+
+
+# Allow requests from approved frontend origins.
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_allowed_origins(),
     allow_methods=["GET", "POST", "PUT"],
-    allow_headers=["Content-Type", "Authorization"],
+    allow_headers=[
+        "Content-Type",
+        "Authorization",
+    ],
 )
 
 
@@ -34,15 +69,20 @@ class Preferences(BaseModel):
     )
 
     war_security: int = Field(ge=0, le=10)
-    sexual_harm_violence: int = Field(ge=0, le=10)
+
+    sexual_harm_violence: int = Field(
+        ge=0,
+        le=10
+    )
+
     body_image: int = Field(ge=0, le=10)
 
 
 def db_client():
 
-    from .api_clients import get_read_client as get_db
+    from .api_clients import get_read_client
 
-    return get_db()
+    return get_read_client()
 
 
 @app.get("/")
@@ -63,7 +103,7 @@ def health():
         for table in (
             "users",
             "articles",
-            "personalized_feed"
+            "personalized_feed",
         ):
 
             db.table(table).select(
@@ -176,9 +216,12 @@ def preview(
     finished = perf_counter()
 
     logger.info(
-        "[PERF PREVIEW] Fixture: %.1f ms | Client: %.1f ms | "
-        "DB Query: %.1f ms | Matching: %.1f ms | "
-        "Algorithm: %.1f ms | Total: %.1f ms",
+        "[PERF PREVIEW] Fixture: %.1f ms | "
+        "Client: %.1f ms | "
+        "DB Query: %.1f ms | "
+        "Matching: %.1f ms | "
+        "Algorithm: %.1f ms | "
+        "Total: %.1f ms",
         (fixture_ready - started) * 1000,
         (client_ready - fixture_ready) * 1000,
         (query_finished - client_ready) * 1000,

@@ -7,10 +7,12 @@ import type {
 
 import './PreferencesPage.css'
 
+
 export interface ConsentChoices {
     auto_learning_enabled: boolean
     reading_history_enabled: boolean
 }
+
 
 interface PreferencesPageProps {
     preferences: Preferences
@@ -21,6 +23,7 @@ interface PreferencesPageProps {
         consents: ConsentChoices
     ) => void | Promise<void>
 }
+
 
 const categories: {
     key: SensitivityCategory
@@ -39,6 +42,7 @@ const categories: {
             label: 'דימוי גוף והשוואה חיצונית',
         },
     ]
+
 
 function PreferencesPage({
     preferences,
@@ -62,25 +66,30 @@ function PreferencesPage({
     const [error, setError] =
         useState('')
 
+
     function updateSensitivity(
         category: SensitivityCategory,
         level: number
     ) {
+
         setDraft(previous => ({
             ...previous,
             [category]: level,
         }))
     }
 
+
     function updateConsent(
         key: keyof ConsentChoices,
         value: boolean
     ) {
+
         setConsentDraft(previous => ({
             ...previous,
             [key]: value,
         }))
     }
+
 
     async function handleSave() {
 
@@ -99,7 +108,7 @@ function PreferencesPage({
         } catch {
 
             setError(
-                'לא הצלחנו לשמור את הבחירות. ניתן לנסות שוב.'
+                'לא הצלחנו לשמור את כל הבחירות. אפשר לנסות שוב.'
             )
 
         } finally {
@@ -107,6 +116,7 @@ function PreferencesPage({
             setSaving(false)
         }
     }
+
 
     return (
         <section className="page" dir="rtl">
@@ -117,7 +127,9 @@ function PreferencesPage({
                     הבחירה בידיים שלך
                 </span>
 
-                <h1>ההעדפות האישיות שלי</h1>
+                <h1>
+                    ההעדפות האישיות שלי
+                </h1>
 
                 <p>
                     אפשר לבחור את רמת ההתאמה הרצויה בכל נושא.
@@ -126,6 +138,7 @@ function PreferencesPage({
                 </p>
 
             </div>
+
 
             {categories.map(category => (
 
@@ -164,13 +177,17 @@ function PreferencesPage({
                     />
 
                     <div className="slider-labels">
+
                         <span>ללא התאמה</span>
+
                         <span>התאמה מרבית</span>
+
                     </div>
 
                 </div>
 
             ))}
+
 
             <div className="page-heading privacy-heading">
 
@@ -178,14 +195,17 @@ function PreferencesPage({
                     השליטה נשארת אצלך
                 </span>
 
-                <h2>פרטיות ולמידה אישית</h2>
+                <h2>
+                    פרטיות ולמידה אישית
+                </h2>
 
                 <p>
-                    ניתן לבחור כיצד המערכת תשתמש
+                    אפשר לבחור כיצד המערכת תשתמש
                     בהעדפות ובמשובים שלך.
                 </p>
 
             </div>
+
 
             <div className="content-card privacy-card">
 
@@ -221,7 +241,9 @@ function PreferencesPage({
 
                 </label>
 
+
                 <div className="privacy-divider" />
+
 
                 <label className="privacy-option">
 
@@ -232,8 +254,8 @@ function PreferencesPage({
                         </strong>
 
                         <p>
-                            אפשרות לשמור בחשבון האישי
-                            מידע על כתבות שנקראו.
+                            שמירת מידע על כתבות שנפתחו בחשבון שלך.
+                            כיבוי האפשרות יפסיק שמירה עתידית.
                         </p>
 
                     </div>
@@ -257,9 +279,12 @@ function PreferencesPage({
 
             </div>
 
+
             <div className="privacy-notice">
 
-                <strong>הפרטיות שלך חשובה לנו</strong>
+                <strong>
+                    הפרטיות שלך חשובה לנו
+                </strong>
 
                 <p>
                     המערכת לא תפחית את רמות הרגישות
@@ -269,20 +294,24 @@ function PreferencesPage({
 
             </div>
 
+
             <p className="privacy-preview-note">
-                גרסת הדגמה: הבחירות זמניות ואינן נשמרות
-                במסד הנתונים. למידה אוטומטית ואיסוף
-                היסטוריית קריאה עדיין אינם פעילים.
+                ההעדפות נשמרות בחשבון האישי שלך.
+                אפשר לשנות אותן בכל עת.
             </p>
 
+
             {error && (
+
                 <p
                     className="privacy-error"
                     role="alert"
                 >
                     {error}
                 </p>
+
             )}
+
 
             <button
                 type="button"
@@ -292,7 +321,7 @@ function PreferencesPage({
             >
                 {saving
                     ? 'מתבצעת שמירה...'
-                    : 'שמירת הבחירות להדגמה'}
+                    : 'שמירת הבחירות'}
             </button>
 
         </section>
