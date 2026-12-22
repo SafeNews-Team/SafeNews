@@ -325,6 +325,7 @@ def run_worker(
         "ingestion": {},
         "analyzed": 0,
         "analysis_failed": 0,
+        "analysis_skipped_failed": 0,
         "precomputed_rewrites": 0,
         "precompute_passed": 0,
         "precompute_pending": 0,
@@ -363,9 +364,11 @@ def run_worker(
         if active_verifier is None and adapter is not None:
             active_verifier = build_sentence_semantic_verifier(adapter)
 
+        failed_marker = f"failed:{ANALYSIS_VERSION}"
+        analysis_scan_limit = max(batch_limit * 5, 50)
         pending_res = (
             database.table("articles")
-            .select("id,title,original_text,content_hash,processing_allowed")
+            .select("id,title,original_text,content_hash,processing_allowed,analysis_version")
             .eq("processing_allowed", True)
             .or_(
                 f"analysis.is.null,"
@@ -373,14 +376,44 @@ def run_worker(
                 f"analysis_version.neq.{ANALYSIS_VERSION}"
             )
             .order("id")
-            .limit(batch_limit)
+            .limit(analysis_scan_limit)
             .execute()
         )
 
+        analysis_attempts = 0
         for article in pending_res.data or []:
+            if analysis_attempts >= batch_limit:
+                break
+            if article.get("analysis_version") == failed_marker:
+                report["analysis_skipped_failed"] += 1
+                continue
+            analysis_attempts += 1
             article_id = article["id"]
             try:
                 analysis = analyze_article(ai_client, article["title"], article["original_text"])
+            except ValueError as exc:
+                report["analysis_failed"] += 1
+                logger.warning("Analysis failed permanently for %s: %s", article_id, exc)
+                try:
+                    mark_query = (
+                        database.table("articles")
+                        .update({"analysis_version": failed_marker})
+                        .eq("id", article_id)
+                        .eq("content_hash", article["content_hash"])
+                        .eq("processing_allowed", True)
+                    )
+                    if hasattr(mark_query, "is_"):
+                        mark_query = mark_query.is_("analysis", "null")
+                    mark_query.execute()
+                except Exception as mark_exc:
+                    logger.debug("Could not persist failed marker for %s: %s", article_id, mark_exc)
+                continue
+            except Exception as exc:
+                report["analysis_failed"] += 1
+                logger.warning("Analysis failed transiently for %s: %s", article_id, exc)
+                continue
+
+            try:
                 update_res = (
                     database.table("articles")
                     .update(
@@ -400,7 +433,7 @@ def run_worker(
                 report["analyzed"] += 1
             except Exception as exc:
                 report["analysis_failed"] += 1
-                logger.warning("Analysis failed for %s: %s", article_id, exc)
+                logger.warning("Analysis DB update failed for %s: %s", article_id, exc)
 
         if adapter is not None:
             articles_to_process = _select_articles_needing_precompute(
