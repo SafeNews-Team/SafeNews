@@ -1,0 +1,13 @@
+**
+!backend/
+!backend/**
+!frontend/
+!frontend/**
+**/.env*
+**/.npmrc
+**/node_modules
+**/dist
+**/__pycache__
+**/*.pem
+**/*.key
+**/.venv

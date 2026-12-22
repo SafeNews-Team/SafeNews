@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-import { getPersonalizedPreview } from '../api/safenews'
+import { getApiUrl } from '../api/config'
+import { supabase } from '../api/supabase'
+import { categoryLabels } from '../types/article'
 import type { Article, ArticleCategory } from '../types/article'
 import type { Preferences } from '../types/preferences'
 
@@ -13,12 +15,13 @@ interface FeedPageProps {
 
 interface FeedResult {
     key: string
-    article: Article | null
+    items: Article[]
     error: string | null
 }
 
 const filters: { key: FeedFilter; label: string }[] = [
     { key: 'all', label: 'הכול' },
+    { key: 'general', label: 'אקטואליה' },
     { key: 'security', label: 'ביטחון' },
     { key: 'technology', label: 'טכנולוגיה' },
     { key: 'health', label: 'בריאות' },
@@ -36,6 +39,7 @@ function FeedPage({
     const [result, setResult] =
         useState<FeedResult | null>(null)
 
+    const [links, setLinks] = useState<{name:string, url:string, date:string}[]>([])
     const [retry, setRetry] = useState(0)
 
     const {
@@ -59,75 +63,52 @@ function FeedPage({
 
         const controller = new AbortController()
 
-        getPersonalizedPreview(
-            {
-                war_security,
-                sexual_harm_violence,
-                body_image,
-            },
-            controller.signal
-        )
-            .then(data => {
+        let timer: number | undefined
+        const signal = controller.signal
 
-                if (controller.signal.aborted) return
-
-                const article: Article = {
-                    id: data.article_id,
-                    title: data.adapted_title,
-                    summary: data.adapted_text,
-                    category: 'security',
-                    source: data.source_name,
-                    published_at: '',
-                    body: [data.adapted_text],
-
-                    changes: data.changes.map(change => {
-
-                        const target =
-                            change.sentence_id === 'headline'
-                                ? 'הכותרת'
-                                : `משפט ${change.sentence_id.slice(1)}`
-
-                        return change.action === 'rewrite'
-                            ? `${target} – ניסוח מחדש`
-                            : `${target} – הסתרה בהתאם לרגישות שלך`
-                    }),
+        async function refresh() {
+            try {
+                const { data: { session }, error } = await supabase.auth.getSession()
+                if (signal.aborted) return
+                if (!session || error) throw new Error('Login required')
+                void fetch(getApiUrl() + '/api/links', {signal, headers:{Authorization:'Bearer '+session.access_token}})
+                    .then(r => r.ok ? r.json() : []).then(data => {
+                        if (!signal.aborted && Array.isArray(data)) setLinks(data)
+                    }).catch(() => {})
+                const response = await fetch(getApiUrl() + '/api/feed', {
+                    method: 'POST',
+                    headers: {
+                        Authorization: 'Bearer ' + session.access_token,
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ war_security, sexual_harm_violence, body_image }),
+                    cache: 'no-store',
+                    signal,
+                })
+                if (!response.ok) throw new Error('Feed unavailable')
+                const data = await response.json()
+                if (!Array.isArray(data.items)) throw new Error('Invalid feed')
+                if (!signal.aborted) setResult({ key, items: data.items, error: null })
+            } catch {
+                if (!signal.aborted) {
+                    setResult({ key, items: [], error: 'טעינת החדשות נכשלה. ננסה שוב בעוד דקה.' })
                 }
+            } finally {
+                if (!signal.aborted) timer = window.setTimeout(refresh, 60000)
+            }
+        }
 
-                setResult({
-                    key,
-                    article,
-                    error: null,
-                })
-            })
-            .catch(() => {
+        void refresh()
+        return () => {
+            controller.abort()
+            window.clearTimeout(timer)
+        }
+    }, [war_security, sexual_harm_violence, body_image, key])
 
-                if (controller.signal.aborted) return
-
-                setResult({
-                    key,
-                    article: null,
-                    error: 'לא הצלחנו לטעון את הכתבות.',
-                })
-            })
-
-        return () => controller.abort()
-
-    }, [
-        war_security,
-        sexual_harm_violence,
-        body_image,
-        key,
-    ])
-
-    const article = currentResult?.article
-
-    const visibleArticles =
-        article && (
-            activeCategory === 'all' ||
-            article.category === activeCategory
-        )
-            ? [article]
-            : []
+    const articles = currentResult?.items ?? []
+    const visibleArticles = articles.filter(item =>
+        activeCategory === 'all' || item.category === activeCategory
+    )
 
     return (
         <section className="page">
@@ -167,7 +148,8 @@ function FeedPage({
 
             <div className="category-filters">
 
-                {filters.map(filter => (
+                {filters.filter(f => f.key === 'all' || f.key === activeCategory ||
+                    articles.some(a => a.category === f.key)).map(filter => (
                     <button
                         key={filter.key}
                         type="button"
@@ -214,8 +196,7 @@ function FeedPage({
             {!loading && !currentResult?.error && (
                 <>
                     <p className="feed-caption">
-                        {visibleArticles.length} כתבות ·
-                        תוכן בדיוני להדגמה
+                        עדכונים זמינים · {visibleArticles.length}
                     </p>
 
                     <div className="feed-grid">
@@ -226,7 +207,7 @@ function FeedPage({
                                 className="content-card"
                             >
                                 <span className="article-category">
-                                    ביטחון
+                                    {categoryLabels[item.category]}
                                 </span>
 
                                 <h2>{item.title}</h2>
@@ -234,6 +215,21 @@ function FeedPage({
                                 <p>{item.summary}</p>
 
                                 <p>{item.source}</p>
+                                {item.collected && (
+                                    <p>נקלט במערכת ב־{new Date(item.collected).toLocaleString('he-IL', {
+                                        timeZone: 'Asia/Jerusalem',
+                                        dateStyle: 'short', timeStyle: 'short',
+                                    })}</p>
+                                )}
+                                {item.credit && (
+                                    <p>
+                                        עיבוד של <a href={item.credit} target="_blank" rel="noreferrer">
+                                            מבזק ויקיפדיה
+                                        </a>{' '}·{' '}
+                                        <a href="https://creativecommons.org/licenses/by-sa/4.0/"
+                                            target="_blank" rel="noreferrer">CC BY-SA 4.0</a>
+                                    </p>
+                                )}
 
                                 <button
                                     className="primary-button"
@@ -251,12 +247,19 @@ function FeedPage({
 
                     {visibleArticles.length === 0 && (
                         <p>
-                            אין כרגע כתבות הדגמה בקטגוריה זו.
+                            אין עדיין עדכונים מאומתים שמתאימים לבחירה שלך. הפיד מתעדכן אוטומטית.
                         </p>
                     )}
                 </>
             )}
 
+            {links.length > 0 && <details className="content-card">
+                <summary>כתבות נוספות באתרי החדשות · ללא התאמת רגישות</summary>
+                <p>הקישורים פותחים כתבות מקוריות מחוץ ל־SafeNews. ייתכן תוכן רגיש.</p>
+                {links.map(l => <p key={l.url}><a href={l.url} target="_blank" rel="noreferrer">
+                    {l.name} · {new Date(l.date).toLocaleString('he-IL', {timeZone:'Asia/Jerusalem',dateStyle:'short',timeStyle:'short'})}
+                </a></p>)}
+            </details>}
         </section>
     )
 }

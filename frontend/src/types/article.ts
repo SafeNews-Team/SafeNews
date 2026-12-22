@@ -2,8 +2,12 @@ export type ArticleCategory =
     | 'security'
     | 'technology'
     | 'health'
+    | 'general'
 
 export interface Article {
+    reference?: string
+    credit?: string | null
+    collected?: string
     id: string
     title: string
     summary: string
@@ -15,6 +19,7 @@ export interface Article {
 }
 
 export const categoryLabels: Record<ArticleCategory, string> = {
+    general: 'אקטואליה',
     security: 'ביטחון',
     technology: 'טכנולוגיה',
     health: 'בריאות',

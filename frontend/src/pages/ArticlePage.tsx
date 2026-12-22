@@ -4,9 +4,7 @@ import type { Article } from '../types/article'
 import { categoryLabels } from '../types/article'
 
 import ArticleFeedback from '../components/ArticleFeedback'
-
 import type { FeedbackPayload } from '../api/user'
-
 
 interface ArticlePageProps {
     article: Article
@@ -14,7 +12,6 @@ interface ArticlePageProps {
     learningEnabled: boolean
     onFeedback: (payload: FeedbackPayload) => Promise<string>
 }
-
 
 function ArticlePage({
     article,
@@ -26,19 +23,11 @@ function ArticlePage({
     const [showChanges, setShowChanges] =
         useState(false)
 
-    const [message, setMessage] =
-        useState('')
+    const [message, setMessage] = useState('')
 
-
-    async function handleFeedback(
-        feedback: FeedbackPayload
-    ): Promise<void> {
-
-        const result = await onFeedback(feedback)
-
-        setMessage(result)
+    async function handleFeedback(feedback: FeedbackPayload) {
+        setMessage(await onFeedback(feedback))
     }
-
 
     return (
         <section className="page article-page">
@@ -51,7 +40,6 @@ function ArticlePage({
                 → חזרה לחדשות שלי
             </button>
 
-
             <div className="article-meta">
 
                 <span className="article-category">
@@ -59,7 +47,6 @@ function ArticlePage({
                 </span>
 
                 {article.published_at && (
-
                     <time dateTime={article.published_at}>
                         {new Date(
                             article.published_at
@@ -67,11 +54,9 @@ function ArticlePage({
                             timeZone: 'Asia/Jerusalem',
                         })}
                     </time>
-
                 )}
 
             </div>
-
 
             <div className="page-heading">
 
@@ -80,7 +65,6 @@ function ArticlePage({
                 <p>{article.source}</p>
 
             </div>
-
 
             <div className="adaptation-banner">
 
@@ -91,26 +75,43 @@ function ArticlePage({
                 </h3>
 
                 <p>
-                    תוכן בדיוני להדגמה.
-                    הבדיקות המבניות עברו,
-                    האימות הסמנטי טרם בוצע.
+                    {article.reference
+                        ? 'העדכון עבר בדיקות אוטומטיות מול הטקסט שנקלט. ייתכנו טעויות.'
+                        : 'תוכן בדיוני להדגמה. האימות הסמנטי טרם בוצע.'}
                 </p>
 
             </div>
 
-
             <div className="article-body">
 
                 {article.body.map((paragraph, index) => (
-
-                    <p key={index}>
-                        {paragraph}
-                    </p>
-
+                    <p key={index}>{paragraph}</p>
                 ))}
 
             </div>
 
+            {article.reference && (
+                <div className="content-card">
+                    {article.credit && (
+                        <p>
+                            עיבוד של מבזק מאת
+                            {' '}<a href={article.credit} target="_blank" rel="noreferrer">
+                                כותבי ויקיפדיה העברית
+                            </a>
+                            {' '}· המקור והעיבוד ברישיון
+                            {' '}<a href="https://creativecommons.org/licenses/by-sa/4.0/"
+                                target="_blank" rel="noreferrer">CC BY-SA 4.0</a>
+                        </p>
+                    )}
+                    <details>
+                        <summary>פרטי הדיווח החיצוני</summary>
+                        <p>באתר החיצוני עלולים להופיע תכנים שאינם מותאמים להעדפות שלך.</p>
+                        <a href={article.reference} target="_blank" rel="noreferrer">
+                            מעבר אל {new URL(article.reference).hostname}
+                        </a>
+                    </details>
+                </div>
+            )}
 
             <div className="content-card transparency-card">
 
@@ -122,10 +123,7 @@ function ArticlePage({
                         setShowChanges(previous => !previous)
                     }
                 >
-
-                    <span>
-                        מה השתנה בכתבה?
-                    </span>
+                    <span>מה השתנה בכתבה?</span>
 
                     <span aria-hidden="true">
                         {showChanges ? '−' : '+'}
@@ -133,15 +131,11 @@ function ArticlePage({
 
                 </button>
 
-
                 {showChanges && (
-
                     <div className="transparency-details">
 
                         {article.changes.length > 0 ? (
-
                             <>
-
                                 <p>
                                     בוצעו {article.changes.length} שינויים.
                                 </p>
@@ -150,68 +144,42 @@ function ArticlePage({
 
                                     {article.changes.map(
                                         (change, index) => (
-
                                             <li key={index}>
                                                 {change}
                                             </li>
-
                                         )
                                     )}
 
                                 </ul>
-
                             </>
-
                         ) : (
-
                             <p>
                                 בהתאם להעדפות שלך,
                                 לא נדרשה התאמה של הכתבה.
                             </p>
-
                         )}
 
                     </div>
-
                 )}
 
             </div>
 
-
             <div style={{ marginTop: '28px' }}>
 
                 {message ? (
-
-                    <section
-                        className="article-feedback article-feedback--success"
-                        role="status"
-                    >
-
-                        <p className="article-feedback-success-message">
-                            {message}
-                        </p>
-
-                    </section>
-
+                    <p className="article-feedback-learning-note" role="status">{message}</p>
                 ) : (
-
                     <>
-
                         <p className="article-feedback-learning-note">
-                            המשוב יישמר בחשבון שלך גם כשהלמידה כבויה.
-                            אפשר לדלג על השליחה.
+                            המשוב יישמר בחשבון שלך גם כשהלמידה כבויה. אפשר לדלג על השליחה.
                         </p>
-
                         <ArticleFeedback
                             articleId={article.id}
                             learningEnabled={learningEnabled}
                             onSubmit={handleFeedback}
                         />
-
                     </>
-
                 )}
-
             </div>
 
         </section>

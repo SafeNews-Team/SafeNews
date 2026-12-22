@@ -1,5 +1,7 @@
 export function getApiUrl(): string {
 
+    if (import.meta.env.PROD) return window.location.origin
+
     const localHosts = [
         'localhost',
         '127.0.0.1',
