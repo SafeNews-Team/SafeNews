@@ -4,6 +4,7 @@ Supports distributed DB-backed locking (`worker_locks`) for multi-instance cloud
 schedulers, falling back to a local file lock only in offline/dev environments.
 """
 
+import argparse
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import logging
@@ -38,15 +39,56 @@ class WorkerAlreadyRunningError(RuntimeError):
     """Raised when another background worker instance holds the active lock."""
 
 
+def build_sentence_semantic_verifier(
+    adapter: OpenAIAdapter,
+) -> Callable[[dict[str, Any], str, dict[str, int]], dict[str, bool]]:
+    """Adapt article-level `adapter.verify_semantics` to verify a single sentence rewrite."""
+
+    def _verify(sentence: dict[str, Any], rewritten_text: str, preferences: dict[str, int]) -> dict[str, bool]:
+        original_text = sentence.get("text", "")
+        synthetic_article = {
+            "processing_allowed": True,
+            "title": original_text,
+            "original_text": original_text,
+            "analysis": {"sentences": [sentence]},
+        }
+        synthetic_candidate = {
+            "adapted_title": rewritten_text,
+            "adapted_text": rewritten_text,
+        }
+        return adapter.verify_semantics(synthetic_article, synthetic_candidate, preferences)
+
+    return _verify
+
+
 def _try_acquire_db_lock(db: Any, lock_name: str, owner_id: str, ttl_seconds: int) -> bool | None:
-    """Attempt to acquire a distributed lease in `worker_locks`.
+    """Attempt to acquire a distributed lease in `worker_locks` (via RPC when available).
 
     Returns:
       True  -> distributed lock acquired
       False -> another active cloud worker holds the lock
       None  -> `worker_locks` table not available yet (fallback to local lock)
     """
-    if db is None or not hasattr(db, "table"):
+    if db is None:
+        return None
+
+    # Prefer atomic Postgres RPC from migration_004 if available
+    if hasattr(db, "rpc"):
+        try:
+            rpc_res = db.rpc(
+                "sn_acquire_worker_lock",
+                {
+                    "p_lock_name": lock_name,
+                    "p_owner_id": owner_id,
+                    "p_ttl_seconds": ttl_seconds,
+                },
+            ).execute()
+            if isinstance(rpc_res.data, bool):
+                return rpc_res.data
+        except Exception as exc:
+            logger.debug("RPC sn_acquire_worker_lock unavailable (%s); trying direct table.", exc)
+
+    if not hasattr(db, "table"):
         return None
 
     now = datetime.now(timezone.utc)
@@ -60,7 +102,6 @@ def _try_acquire_db_lock(db: Any, lock_name: str, owner_id: str, ttl_seconds: in
             current = rows[0]
             if current.get("expires_at") and current["expires_at"] > now_iso:
                 return False
-            # Expired lease: reclaim atomically by matching old expires_at
             reclaimed = (
                 db.table("worker_locks")
                 .update({"owner_id": owner_id, "acquired_at": now_iso, "expires_at": expires_at})
@@ -82,7 +123,18 @@ def _try_acquire_db_lock(db: Any, lock_name: str, owner_id: str, ttl_seconds: in
 
 
 def _release_db_lock(db: Any, lock_name: str, owner_id: str) -> None:
-    if db is None or not hasattr(db, "table"):
+    if db is None:
+        return
+    if hasattr(db, "rpc"):
+        try:
+            db.rpc(
+                "sn_release_worker_lock",
+                {"p_lock_name": lock_name, "p_owner_id": owner_id},
+            ).execute()
+            return
+        except Exception:
+            pass
+    if not hasattr(db, "table"):
         return
     try:
         db.table("worker_locks").delete().eq("lock_name", lock_name).eq("owner_id", owner_id).execute()
@@ -111,7 +163,6 @@ def worker_lock(
             _release_db_lock(db, lock_name=lock_name, owner_id=owner_id)
         return
 
-    # Local file lock fallback (for single-node / offline execution)
     if lock_path.exists():
         age = time.time() - lock_path.stat().st_mtime
         if age < stale_seconds:
@@ -144,11 +195,7 @@ def _select_articles_needing_precompute(
     rewrite_version: str,
     batch_limit: int,
 ) -> list[dict[str, Any]]:
-    """Select approved analyzed articles that still have uncached eligible sentences.
-
-    Prevents repeatedly selecting the same already-processed top-N rows across runs.
-    """
-    # Fetch a larger candidate window so already-completed articles are skipped cleanly
+    """Select approved analyzed articles that still have uncached eligible sentences."""
     scan_limit = max(batch_limit * 5, 50)
     res = (
         database.table("articles")
@@ -195,11 +242,12 @@ def run_worker(
     verify_semantic_fn: Callable[[dict[str, Any], str, dict[str, int]], dict[str, bool]] | None = None,
     sources: list[NewsSource] | None = None,
     lock_path: Path = DEFAULT_LOCK_PATH,
-    batch_limit: int = 10,
+    batch_limit: int = 3,
 ) -> dict[str, Any]:
-    """Execute one full background pipeline cycle: ingest -> analyze -> precompute rewrites."""
+    """Execute one full background pipeline cycle: ingest -> analyze -> precompute & verify rewrites."""
     report: dict[str, Any] = {
         "started_at": datetime.now(timezone.utc).isoformat(),
+        "batch_limit": batch_limit,
         "ingestion": {},
         "analyzed": 0,
         "analysis_failed": 0,
@@ -213,10 +261,8 @@ def run_worker(
     database = db if db is not None else get_db()
 
     with worker_lock(lock_path=lock_path, db=database):
-        # 1. Ingest new RSS items across configured sources (default processing_allowed=False)
         report["ingestion"] = ingest_all_sources(database, sources=sources)
 
-        # Initialize OpenAI clients only if provided or configured in environment
         if ai_client is None and adapter is None:
             if not _has_valid_openai_key():
                 logger.info("OPENAI_API_KEY not configured; skipping AI analysis and rewrite steps.")
@@ -230,7 +276,11 @@ def run_worker(
             ai_client = OpenAI(api_key=key, timeout=45.0, max_retries=1)
             adapter = OpenAIAdapter(ai_client, model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"))
 
-        # 2. Analyze approved articles missing current ANALYSIS_VERSION
+        # Connect semantic verifier by default when an adapter is available
+        active_verifier = verify_semantic_fn
+        if active_verifier is None and adapter is not None:
+            active_verifier = build_sentence_semantic_verifier(adapter)
+
         pending_res = (
             database.table("articles")
             .select("id,title,original_text,content_hash,processing_allowed")
@@ -270,7 +320,6 @@ def run_worker(
                 report["analysis_failed"] += 1
                 logger.warning("Analysis failed for %s: %s", article_id, exc)
 
-        # 3. Precompute sentence rewrites ONLY for articles that still have uncached eligible sentences
         if adapter is not None:
             articles_to_process = _select_articles_needing_precompute(
                 database,
@@ -284,7 +333,7 @@ def run_worker(
                     database,
                     article,
                     rewrite_fn=adapter.rewrite_sentence,
-                    verify_semantic_fn=verify_semantic_fn,
+                    verify_semantic_fn=active_verifier,
                     analysis_version=ANALYSIS_VERSION,
                     rewrite_version=REWRITE_VERSION,
                 )
@@ -297,7 +346,19 @@ def run_worker(
         return report
 
 
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="SafeNews AI pipeline background worker")
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=3,
+        help="Maximum articles to analyze and precompute per run (default: 3)",
+    )
+    return parser.parse_args()
+
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
-    summary = run_worker()
+    args = _parse_args()
+    summary = run_worker(batch_limit=max(1, args.limit))
     print(summary)
