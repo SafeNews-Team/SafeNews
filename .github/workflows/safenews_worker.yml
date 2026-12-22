@@ -1,0 +1,45 @@
+name: SafeNews AI Pipeline Worker
+
+on:
+  schedule:
+    # 06:00 UTC = 08:00 Asia/Jerusalem (winter time)
+    # 18:00 UTC = 20:00 Asia/Jerusalem (winter time)
+    - cron: '0 6,18 * * *'
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 'Maximum articles to process per run'
+        required: false
+        default: '3'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: safenews-ai-pipeline-worker
+  cancel-in-progress: false
+
+jobs:
+  run-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -r backend/requirements-integration.txt
+
+      - name: Run SafeNews Worker
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          WORKER_LIMIT: ${{ github.event.inputs.limit || '3' }}
+        run: python -m backend.ai_pipeline.worker --limit "$WORKER_LIMIT"

@@ -464,3 +464,247 @@ def test_distributed_and_local_worker_locks(tmp_path: Path):
     with pytest.raises(WorkerAlreadyRunningError):
         with worker_lock(lock_path=lock, db=fake_cloud_db):
             pass
+
+
+def test_parse_rss_skips_empty_image_paragraph():
+    from backend.ai_pipeline.sources import NewsSource, parse_rss_bytes
+
+    xml = (
+        b'<?xml version="1.0" encoding="UTF-8"?>'
+        b'<rss version="2.0"><channel>'
+        b'<item><title>Headline</title><link>https://example.com/a</link>'
+        b'<description>Lead text here&lt;p&gt;&lt;img src="https://example.com/i.jpg"/&gt;&lt;/p&gt;</description>'
+        b'</item></channel></rss>'
+    )
+    items = parse_rss_bytes(xml, NewsSource(name="Mako", rss_url="https://example.com/rss"))
+    assert len(items) == 1
+    assert items[0]["original_text"] == "Lead text here"
+
+
+def test_fetch_from_source_decompresses_gzip(monkeypatch):
+    import gzip
+    from backend.ai_pipeline import sources as sources_mod
+    from backend.ai_pipeline.sources import NewsSource
+
+    xml = (
+        b'<?xml version="1.0" encoding="UTF-8"?>'
+        b'<rss version="2.0"><channel>'
+        b'<item><title>Hello</title><link>https://example.com/b</link>'
+        b'<description>Body</description></item></channel></rss>'
+    )
+    gz_bytes = gzip.compress(xml)
+
+    class _FakeResp:
+        headers = {"Content-Encoding": "gzip"}
+        def read(self, n=-1):
+            return gz_bytes[:n] if n >= 0 else gz_bytes
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(sources_mod, "urlopen", lambda req, timeout=20: _FakeResp())
+    items = sources_mod.fetch_from_source(NewsSource(name="Walla", rss_url="https://example.com/rss"))
+    assert len(items) == 1
+    assert items[0]["title"] == "Hello"
+
+
+def test_build_sentence_semantic_verifier_wraps_sentence():
+    from types import SimpleNamespace
+    from backend.ai_pipeline.worker import build_sentence_semantic_verifier
+
+    captured = {}
+    def _fake_verify(article, candidate, prefs):
+        captured["article"] = article
+        captured["candidate"] = candidate
+        captured["prefs"] = prefs
+        return {"meaning_preserved": True}
+
+    verifier = build_sentence_semantic_verifier(SimpleNamespace(verify_semantics=_fake_verify))
+    res = verifier({"sentence_id": "s1", "text": "orig"}, "rewritten", {"violence": 5})
+    assert res == {"meaning_preserved": True}
+    assert captured["article"]["original_text"] == "orig"
+    assert captured["candidate"]["adapted_text"] == "rewritten"
+    assert captured["prefs"] == {"violence": 5}
+
+
+def test_token_usage_tracker_accumulates_without_double_counting():
+    from types import SimpleNamespace
+    from backend.ai_pipeline.worker import _TokenUsageTracker
+
+    tracker = _TokenUsageTracker()
+    resp1 = SimpleNamespace(usage=SimpleNamespace(prompt_tokens=10, completion_tokens=5, total_tokens=15))
+    resp2 = SimpleNamespace(usage=SimpleNamespace(prompt_tokens=20, completion_tokens=10, total_tokens=30))
+
+    class _Completions:
+        def create(self):
+            return resp1
+        def parse(self):
+            self.create()
+            return resp2
+
+    client = SimpleNamespace(chat=SimpleNamespace(completions=_Completions()))
+    tracker.attach(client)
+    tracker.attach(client)
+    client.chat.completions.create()
+    client.chat.completions.parse()
+    assert tracker.to_dict() == {
+        "calls": 2,
+        "prompt_tokens": 30,
+        "completion_tokens": 15,
+        "total_tokens": 45,
+    }
+
+
+def test_worker_parse_args_limit(monkeypatch):
+    import sys
+    from backend.ai_pipeline.worker import _parse_args
+
+    monkeypatch.setattr(sys, "argv", ["worker.py"])
+    assert _parse_args().limit == 3
+    monkeypatch.setattr(sys, "argv", ["worker.py", "--limit", "7"])
+    assert _parse_args().limit == 7
+
+
+def _make_articles_fake_db(rows):
+    from types import SimpleNamespace
+
+    class _Query:
+        def __init__(self):
+            self._eq = {}
+            self._is_null = []
+            self._filter_pending = False
+            self._order_col = None
+            self._limit = None
+            self._update_payload = None
+
+        def select(self, _cols):
+            return self
+
+        def eq(self, col, val):
+            self._eq[col] = val
+            return self
+
+        def is_(self, col, val):
+            if val == "null":
+                self._is_null.append(col)
+            return self
+
+        def or_(self, _expr):
+            self._filter_pending = True
+            return self
+
+        def order(self, col):
+            self._order_col = col
+            return self
+
+        def limit(self, n):
+            self._limit = n
+            return self
+
+        def update(self, payload):
+            self._update_payload = payload
+            return self
+
+        def _matches(self, row):
+            for col, val in self._eq.items():
+                if row.get(col) != val:
+                    return False
+            for col in self._is_null:
+                if row.get(col) is not None:
+                    return False
+            if self._filter_pending:
+                from backend.ai_pipeline.worker import ANALYSIS_VERSION
+                if not (
+                    row.get("analysis") is None
+                    or row.get("analysis_version") is None
+                    or row.get("analysis_version") != ANALYSIS_VERSION
+                ):
+                    return False
+            return True
+
+        def execute(self):
+            matched = [r for r in rows if self._matches(r)]
+            if self._update_payload is not None:
+                for r in matched:
+                    r.update(self._update_payload)
+                return SimpleNamespace(data=[dict(r) for r in matched])
+            if self._order_col:
+                matched.sort(key=lambda r: r.get(self._order_col, ""))
+            if self._limit is not None:
+                matched = matched[: self._limit]
+            return SimpleNamespace(data=[dict(r) for r in matched])
+
+    class _FakeDB:
+        def rpc(self, name, _params):
+            return SimpleNamespace(execute=lambda: SimpleNamespace(data=(name == "sn_acquire_worker_lock")))
+
+        def table(self, name):
+            assert name == "articles"
+            return _Query()
+
+    return _FakeDB()
+
+
+def test_worker_marks_permanent_analysis_failure_and_skips_on_next_run(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from backend.ai_pipeline import worker as worker_mod
+
+    rows = [
+        {"id": "a1", "title": "t1", "original_text": "bad", "content_hash": "h1", "processing_allowed": True, "analysis": None, "analysis_version": None},
+        {"id": "a2", "title": "t2", "original_text": "ok2", "content_hash": "h2", "processing_allowed": True, "analysis": None, "analysis_version": None},
+        {"id": "a3", "title": "t3", "original_text": "ok3", "content_hash": "h3", "processing_allowed": True, "analysis": None, "analysis_version": None},
+    ]
+    fake_db = _make_articles_fake_db(rows)
+    seen = []
+
+    def _fake_analyze(_client, _title, text):
+        seen.append(text)
+        if text == "bad":
+            raise ValueError("Invalid analysis schema")
+        return {"sentences": []}
+
+    monkeypatch.setattr(worker_mod, "ingest_all_sources", lambda db, sources=None: {})
+    monkeypatch.setattr(worker_mod, "_select_articles_needing_precompute", lambda *a, **kw: [])
+    monkeypatch.setattr(worker_mod, "analyze_article", _fake_analyze)
+
+    dummy_adapter = SimpleNamespace(verify_semantics=lambda *a: {}, rewrite_sentence=lambda *a: "", client=None)
+    r1 = worker_mod.run_worker(db=fake_db, ai_client=object(), adapter=dummy_adapter, lock_path=tmp_path / "w.lock", batch_limit=2)
+    assert r1["analysis_failed"] == 1
+    assert r1["analyzed"] == 1
+    assert rows[0]["analysis"] is None
+    assert rows[0]["analysis_version"] == f"failed:{worker_mod.ANALYSIS_VERSION}"
+
+    r2 = worker_mod.run_worker(db=fake_db, ai_client=object(), adapter=dummy_adapter, lock_path=tmp_path / "w.lock", batch_limit=2)
+    assert r2["analysis_skipped_failed"] == 1
+    assert r2["analysis_failed"] == 0
+    assert r2["analyzed"] == 1
+    assert seen.count("bad") == 1
+
+
+def test_worker_keeps_transient_analysis_failure_retryable(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from backend.ai_pipeline import worker as worker_mod
+
+    rows = [
+        {"id": "a1", "title": "t1", "original_text": "tmp", "content_hash": "h1", "processing_allowed": True, "analysis": None, "analysis_version": None},
+    ]
+    fake_db = _make_articles_fake_db(rows)
+    seen = []
+
+    def _fake_analyze(_client, _title, text):
+        seen.append(text)
+        raise RuntimeError("transient timeout")
+
+    monkeypatch.setattr(worker_mod, "ingest_all_sources", lambda db, sources=None: {})
+    monkeypatch.setattr(worker_mod, "_select_articles_needing_precompute", lambda *a, **kw: [])
+    monkeypatch.setattr(worker_mod, "analyze_article", _fake_analyze)
+
+    dummy_adapter = SimpleNamespace(verify_semantics=lambda *a: {}, rewrite_sentence=lambda *a: "", client=None)
+    r1 = worker_mod.run_worker(db=fake_db, ai_client=object(), adapter=dummy_adapter, lock_path=tmp_path / "w.lock", batch_limit=2)
+    r2 = worker_mod.run_worker(db=fake_db, ai_client=object(), adapter=dummy_adapter, lock_path=tmp_path / "w.lock", batch_limit=2)
+    assert r1["analysis_failed"] == 1
+    assert r2["analysis_failed"] == 1
+    assert r2["analysis_skipped_failed"] == 0
+    assert rows[0]["analysis_version"] is None
+    assert len(seen) == 2

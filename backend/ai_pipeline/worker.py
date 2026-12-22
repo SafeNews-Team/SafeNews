@@ -4,6 +4,7 @@ Supports distributed DB-backed locking (`worker_locks`) for multi-instance cloud
 schedulers, falling back to a local file lock only in offline/dev environments.
 """
 
+import argparse
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import logging
@@ -38,15 +39,128 @@ class WorkerAlreadyRunningError(RuntimeError):
     """Raised when another background worker instance holds the active lock."""
 
 
+class _TokenUsageTracker:
+    """Tracks OpenAI call count and token usage without modifying adapter code."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.prompt_tokens = 0
+        self.completion_tokens = 0
+        self.total_tokens = 0
+        self._depth = 0
+
+    def wrap_callable(self, fn: Callable[..., Any]) -> Callable[..., Any]:
+        if getattr(fn, "_sn_usage_wrapped", False):
+            return fn
+
+        def _wrapped(*args: Any, **kwargs: Any) -> Any:
+            self._depth += 1
+            try:
+                response = fn(*args, **kwargs)
+                if self._depth == 1:
+                    self.record(response)
+                return response
+            finally:
+                self._depth -= 1
+
+        _wrapped._sn_usage_wrapped = True  # type: ignore[attr-defined]
+        return _wrapped
+
+    def record(self, response: Any) -> None:
+        self.calls += 1
+        usage = getattr(response, "usage", None)
+        if usage is None:
+            return
+        prompt = getattr(usage, "prompt_tokens", None)
+        completion = getattr(usage, "completion_tokens", None)
+        total = getattr(usage, "total_tokens", None)
+        if isinstance(prompt, int):
+            self.prompt_tokens += prompt
+        if isinstance(completion, int):
+            self.completion_tokens += completion
+        if isinstance(total, int):
+            self.total_tokens += total
+        elif isinstance(prompt, int) or isinstance(completion, int):
+            self.total_tokens += (prompt or 0) + (completion or 0)
+
+    def attach(self, client: Any) -> None:
+        if client is None:
+            return
+        for path in (("chat", "completions"), ("beta", "chat", "completions")):
+            obj = client
+            for attr in path:
+                obj = getattr(obj, attr, None)
+                if obj is None:
+                    break
+            if obj is None:
+                continue
+            for method_name in ("create", "parse"):
+                fn = getattr(obj, method_name, None)
+                if callable(fn):
+                    try:
+                        setattr(obj, method_name, self.wrap_callable(fn))
+                    except (AttributeError, TypeError):
+                        pass
+
+    def to_dict(self) -> dict[str, int]:
+        return {
+            "calls": self.calls,
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "total_tokens": self.total_tokens,
+        }
+
+
+def build_sentence_semantic_verifier(
+    adapter: OpenAIAdapter,
+) -> Callable[[dict[str, Any], str, dict[str, int]], dict[str, bool]]:
+    """Adapt article-level `adapter.verify_semantics` to verify a single sentence rewrite."""
+
+    def _verify(sentence: dict[str, Any], rewritten_text: str, preferences: dict[str, int]) -> dict[str, bool]:
+        original_text = sentence.get("text", "")
+        synthetic_article = {
+            "processing_allowed": True,
+            "title": original_text,
+            "original_text": original_text,
+            "analysis": {"sentences": [sentence]},
+        }
+        synthetic_candidate = {
+            "adapted_title": rewritten_text,
+            "adapted_text": rewritten_text,
+        }
+        return adapter.verify_semantics(synthetic_article, synthetic_candidate, preferences)
+
+    return _verify
+
+
 def _try_acquire_db_lock(db: Any, lock_name: str, owner_id: str, ttl_seconds: int) -> bool | None:
-    """Attempt to acquire a distributed lease in `worker_locks`.
+    """Attempt to acquire a distributed lease in `worker_locks` (via RPC when available).
 
     Returns:
       True  -> distributed lock acquired
       False -> another active cloud worker holds the lock
       None  -> `worker_locks` table not available yet (fallback to local lock)
     """
-    if db is None or not hasattr(db, "table"):
+    if db is None:
+        return None
+
+    # Prefer atomic Postgres RPC from migration_004 if available
+    if hasattr(db, "rpc"):
+        try:
+            rpc_res = db.rpc(
+                "sn_acquire_worker_lock",
+                {
+                    "p_lock_name": lock_name,
+                    "p_owner_id": owner_id,
+                    "p_ttl_seconds": ttl_seconds,
+                },
+            ).execute()
+            if isinstance(rpc_res.data, bool):
+                return rpc_res.data
+        except Exception as exc:
+            logger.debug("RPC sn_acquire_worker_lock unavailable (%s); trying direct table.", exc)
+
+    if not hasattr(db, "table"):
         return None
 
     now = datetime.now(timezone.utc)
@@ -60,7 +174,6 @@ def _try_acquire_db_lock(db: Any, lock_name: str, owner_id: str, ttl_seconds: in
             current = rows[0]
             if current.get("expires_at") and current["expires_at"] > now_iso:
                 return False
-            # Expired lease: reclaim atomically by matching old expires_at
             reclaimed = (
                 db.table("worker_locks")
                 .update({"owner_id": owner_id, "acquired_at": now_iso, "expires_at": expires_at})
@@ -82,7 +195,18 @@ def _try_acquire_db_lock(db: Any, lock_name: str, owner_id: str, ttl_seconds: in
 
 
 def _release_db_lock(db: Any, lock_name: str, owner_id: str) -> None:
-    if db is None or not hasattr(db, "table"):
+    if db is None:
+        return
+    if hasattr(db, "rpc"):
+        try:
+            db.rpc(
+                "sn_release_worker_lock",
+                {"p_lock_name": lock_name, "p_owner_id": owner_id},
+            ).execute()
+            return
+        except Exception:
+            pass
+    if not hasattr(db, "table"):
         return
     try:
         db.table("worker_locks").delete().eq("lock_name", lock_name).eq("owner_id", owner_id).execute()
@@ -111,7 +235,6 @@ def worker_lock(
             _release_db_lock(db, lock_name=lock_name, owner_id=owner_id)
         return
 
-    # Local file lock fallback (for single-node / offline execution)
     if lock_path.exists():
         age = time.time() - lock_path.stat().st_mtime
         if age < stale_seconds:
@@ -144,11 +267,7 @@ def _select_articles_needing_precompute(
     rewrite_version: str,
     batch_limit: int,
 ) -> list[dict[str, Any]]:
-    """Select approved analyzed articles that still have uncached eligible sentences.
-
-    Prevents repeatedly selecting the same already-processed top-N rows across runs.
-    """
-    # Fetch a larger candidate window so already-completed articles are skipped cleanly
+    """Select approved analyzed articles that still have uncached eligible sentences."""
     scan_limit = max(batch_limit * 5, 50)
     res = (
         database.table("articles")
@@ -195,14 +314,18 @@ def run_worker(
     verify_semantic_fn: Callable[[dict[str, Any], str, dict[str, int]], dict[str, bool]] | None = None,
     sources: list[NewsSource] | None = None,
     lock_path: Path = DEFAULT_LOCK_PATH,
-    batch_limit: int = 10,
+    batch_limit: int = 3,
 ) -> dict[str, Any]:
-    """Execute one full background pipeline cycle: ingest -> analyze -> precompute rewrites."""
+    """Execute one full background pipeline cycle: ingest -> analyze -> precompute & verify rewrites."""
+    tracker = _TokenUsageTracker()
     report: dict[str, Any] = {
         "started_at": datetime.now(timezone.utc).isoformat(),
+        "token_usage": tracker.to_dict(),
+        "batch_limit": batch_limit,
         "ingestion": {},
         "analyzed": 0,
         "analysis_failed": 0,
+        "analysis_skipped_failed": 0,
         "precomputed_rewrites": 0,
         "precompute_passed": 0,
         "precompute_pending": 0,
@@ -213,10 +336,8 @@ def run_worker(
     database = db if db is not None else get_db()
 
     with worker_lock(lock_path=lock_path, db=database):
-        # 1. Ingest new RSS items across configured sources (default processing_allowed=False)
         report["ingestion"] = ingest_all_sources(database, sources=sources)
 
-        # Initialize OpenAI clients only if provided or configured in environment
         if ai_client is None and adapter is None:
             if not _has_valid_openai_key():
                 logger.info("OPENAI_API_KEY not configured; skipping AI analysis and rewrite steps.")
@@ -228,12 +349,26 @@ def run_worker(
 
             key = os.environ["OPENAI_API_KEY"]
             ai_client = OpenAI(api_key=key, timeout=45.0, max_retries=1)
-            adapter = OpenAIAdapter(ai_client, model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"))
+            adapter = OpenAIAdapter(
+                ai_client,
+                model=os.getenv("OPENAI_MODEL") or "gpt-4o-mini",
+                verification_model=os.getenv("OPENAI_VERIFICATION_MODEL") or None,
+            )
 
-        # 2. Analyze approved articles missing current ANALYSIS_VERSION
+        tracker.attach(ai_client)
+        if adapter is not None:
+            tracker.attach(getattr(adapter, "client", None))
+
+        # Connect semantic verifier by default when an adapter is available
+        active_verifier = verify_semantic_fn
+        if active_verifier is None and adapter is not None:
+            active_verifier = build_sentence_semantic_verifier(adapter)
+
+        failed_marker = f"failed:{ANALYSIS_VERSION}"
+        analysis_scan_limit = max(batch_limit * 5, 50)
         pending_res = (
             database.table("articles")
-            .select("id,title,original_text,content_hash,processing_allowed")
+            .select("id,title,original_text,content_hash,processing_allowed,analysis_version")
             .eq("processing_allowed", True)
             .or_(
                 f"analysis.is.null,"
@@ -241,14 +376,44 @@ def run_worker(
                 f"analysis_version.neq.{ANALYSIS_VERSION}"
             )
             .order("id")
-            .limit(batch_limit)
+            .limit(analysis_scan_limit)
             .execute()
         )
 
+        analysis_attempts = 0
         for article in pending_res.data or []:
+            if analysis_attempts >= batch_limit:
+                break
+            if article.get("analysis_version") == failed_marker:
+                report["analysis_skipped_failed"] += 1
+                continue
+            analysis_attempts += 1
             article_id = article["id"]
             try:
                 analysis = analyze_article(ai_client, article["title"], article["original_text"])
+            except ValueError as exc:
+                report["analysis_failed"] += 1
+                logger.warning("Analysis failed permanently for %s: %s", article_id, exc)
+                try:
+                    mark_query = (
+                        database.table("articles")
+                        .update({"analysis_version": failed_marker})
+                        .eq("id", article_id)
+                        .eq("content_hash", article["content_hash"])
+                        .eq("processing_allowed", True)
+                    )
+                    if hasattr(mark_query, "is_"):
+                        mark_query = mark_query.is_("analysis", "null")
+                    mark_query.execute()
+                except Exception as mark_exc:
+                    logger.debug("Could not persist failed marker for %s: %s", article_id, mark_exc)
+                continue
+            except Exception as exc:
+                report["analysis_failed"] += 1
+                logger.warning("Analysis failed transiently for %s: %s", article_id, exc)
+                continue
+
+            try:
                 update_res = (
                     database.table("articles")
                     .update(
@@ -268,9 +433,8 @@ def run_worker(
                 report["analyzed"] += 1
             except Exception as exc:
                 report["analysis_failed"] += 1
-                logger.warning("Analysis failed for %s: %s", article_id, exc)
+                logger.warning("Analysis DB update failed for %s: %s", article_id, exc)
 
-        # 3. Precompute sentence rewrites ONLY for articles that still have uncached eligible sentences
         if adapter is not None:
             articles_to_process = _select_articles_needing_precompute(
                 database,
@@ -284,7 +448,7 @@ def run_worker(
                     database,
                     article,
                     rewrite_fn=adapter.rewrite_sentence,
-                    verify_semantic_fn=verify_semantic_fn,
+                    verify_semantic_fn=active_verifier,
                     analysis_version=ANALYSIS_VERSION,
                     rewrite_version=REWRITE_VERSION,
                 )
@@ -294,10 +458,24 @@ def run_worker(
                 report["precompute_failed"] += res.get("failed", 0)
 
         report["finished_at"] = datetime.now(timezone.utc).isoformat()
+        report["token_usage"] = tracker.to_dict()
+        logger.info("Worker token usage: %s", report["token_usage"])
         return report
+
+
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="SafeNews AI pipeline background worker")
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=3,
+        help="Maximum articles to analyze and precompute per run (default: 3)",
+    )
+    return parser.parse_args()
 
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
-    summary = run_worker()
+    args = _parse_args()
+    summary = run_worker(batch_limit=max(1, args.limit))
     print(summary)
