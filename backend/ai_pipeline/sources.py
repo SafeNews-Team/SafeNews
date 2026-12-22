@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 import hashlib
 import logging
 from typing import Any
+import gzip
+import io
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
@@ -95,10 +97,13 @@ def parse_rss_bytes(raw_bytes: bytes, source: NewsSource, max_entries: int = 20)
         full = _plain_text(content[0].get("value")) if source.full_text_allowed and content else ""
 
         summary_soup = BeautifulSoup(entry.get("summary", ""), "html.parser")
-        paragraph = summary_soup.find("p")
-        if paragraph:
-            excerpt = paragraph.get_text(" ", strip=True)
-        else:
+        excerpt = ""
+        for paragraph in summary_soup.find_all("p"):
+            candidate = paragraph.get_text(" ", strip=True)
+            if candidate:
+                excerpt = candidate
+                break
+        if not excerpt:
             lines = summary_soup.get_text("\n", strip=True).splitlines()
             excerpt = lines[0] if lines else ""
 
@@ -144,9 +149,16 @@ def fetch_from_source(source: NewsSource, timeout: int = 20, max_entries: int = 
     req = Request(source.rss_url, headers={"User-Agent": "SafeNews-Hackathon/1.0"})
     with urlopen(req, timeout=timeout) as response:
         raw = response.read(5_000_001)
+        content_encoding = (response.headers.get("Content-Encoding") or "").lower()
 
     if len(raw) > 5_000_000:
         raise RuntimeError(f"Feed from '{source.name}' exceeded 5MB limit")
+
+    if "gzip" in content_encoding or raw.startswith(b"\x1f\x8b"):
+        with gzip.GzipFile(fileobj=io.BytesIO(raw)) as gz:
+            raw = gz.read(5_000_001)
+        if len(raw) > 5_000_000:
+            raise RuntimeError(f"Decompressed feed from '{source.name}' exceeded 5MB limit")
 
     return parse_rss_bytes(raw, source, max_entries=max_entries)
 

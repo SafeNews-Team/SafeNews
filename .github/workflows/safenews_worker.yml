@@ -11,10 +11,19 @@ on:
         description: 'Maximum articles to process per run'
         required: false
         default: '3'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: safenews-ai-pipeline-worker
+  cancel-in-progress: false
 
 jobs:
   run-worker:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -25,15 +34,12 @@ jobs:
           python-version: '3.11'
 
       - name: Install dependencies
-        run: |
-          pip install -r backend/database/requirements.txt
-          pip install -r backend/requirements-integration.txt
-          pip install feedparser beautifulsoup4 pydantic python-dotenv supabase openai
+        run: pip install -r backend/requirements-integration.txt
 
       - name: Run SafeNews Worker
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        run: |
-          python -m backend.ai_pipeline.worker --limit ${{ github.event.inputs.limit || '3' }}
+          WORKER_LIMIT: ${{ github.event.inputs.limit || '3' }}
+        run: python -m backend.ai_pipeline.worker --limit "$WORKER_LIMIT"

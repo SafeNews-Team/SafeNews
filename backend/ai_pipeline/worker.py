@@ -39,6 +39,78 @@ class WorkerAlreadyRunningError(RuntimeError):
     """Raised when another background worker instance holds the active lock."""
 
 
+class _TokenUsageTracker:
+    """Tracks OpenAI call count and token usage without modifying adapter code."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.prompt_tokens = 0
+        self.completion_tokens = 0
+        self.total_tokens = 0
+        self._depth = 0
+
+    def wrap_callable(self, fn: Callable[..., Any]) -> Callable[..., Any]:
+        if getattr(fn, "_sn_usage_wrapped", False):
+            return fn
+
+        def _wrapped(*args: Any, **kwargs: Any) -> Any:
+            self._depth += 1
+            try:
+                response = fn(*args, **kwargs)
+                if self._depth == 1:
+                    self.record(response)
+                return response
+            finally:
+                self._depth -= 1
+
+        _wrapped._sn_usage_wrapped = True  # type: ignore[attr-defined]
+        return _wrapped
+
+    def record(self, response: Any) -> None:
+        self.calls += 1
+        usage = getattr(response, "usage", None)
+        if usage is None:
+            return
+        prompt = getattr(usage, "prompt_tokens", None)
+        completion = getattr(usage, "completion_tokens", None)
+        total = getattr(usage, "total_tokens", None)
+        if isinstance(prompt, int):
+            self.prompt_tokens += prompt
+        if isinstance(completion, int):
+            self.completion_tokens += completion
+        if isinstance(total, int):
+            self.total_tokens += total
+        elif isinstance(prompt, int) or isinstance(completion, int):
+            self.total_tokens += (prompt or 0) + (completion or 0)
+
+    def attach(self, client: Any) -> None:
+        if client is None:
+            return
+        for path in (("chat", "completions"), ("beta", "chat", "completions")):
+            obj = client
+            for attr in path:
+                obj = getattr(obj, attr, None)
+                if obj is None:
+                    break
+            if obj is None:
+                continue
+            for method_name in ("create", "parse"):
+                fn = getattr(obj, method_name, None)
+                if callable(fn):
+                    try:
+                        setattr(obj, method_name, self.wrap_callable(fn))
+                    except (AttributeError, TypeError):
+                        pass
+
+    def to_dict(self) -> dict[str, int]:
+        return {
+            "calls": self.calls,
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "total_tokens": self.total_tokens,
+        }
+
+
 def build_sentence_semantic_verifier(
     adapter: OpenAIAdapter,
 ) -> Callable[[dict[str, Any], str, dict[str, int]], dict[str, bool]]:
@@ -245,8 +317,10 @@ def run_worker(
     batch_limit: int = 3,
 ) -> dict[str, Any]:
     """Execute one full background pipeline cycle: ingest -> analyze -> precompute & verify rewrites."""
+    tracker = _TokenUsageTracker()
     report: dict[str, Any] = {
         "started_at": datetime.now(timezone.utc).isoformat(),
+        "token_usage": tracker.to_dict(),
         "batch_limit": batch_limit,
         "ingestion": {},
         "analyzed": 0,
@@ -274,7 +348,15 @@ def run_worker(
 
             key = os.environ["OPENAI_API_KEY"]
             ai_client = OpenAI(api_key=key, timeout=45.0, max_retries=1)
-            adapter = OpenAIAdapter(ai_client, model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"))
+            adapter = OpenAIAdapter(
+                ai_client,
+                model=os.getenv("OPENAI_MODEL") or "gpt-4o-mini",
+                verification_model=os.getenv("OPENAI_VERIFICATION_MODEL") or None,
+            )
+
+        tracker.attach(ai_client)
+        if adapter is not None:
+            tracker.attach(getattr(adapter, "client", None))
 
         # Connect semantic verifier by default when an adapter is available
         active_verifier = verify_semantic_fn
@@ -343,6 +425,8 @@ def run_worker(
                 report["precompute_failed"] += res.get("failed", 0)
 
         report["finished_at"] = datetime.now(timezone.utc).isoformat()
+        report["token_usage"] = tracker.to_dict()
+        logger.info("Worker token usage: %s", report["token_usage"])
         return report
 
 

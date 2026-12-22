@@ -464,3 +464,103 @@ def test_distributed_and_local_worker_locks(tmp_path: Path):
     with pytest.raises(WorkerAlreadyRunningError):
         with worker_lock(lock_path=lock, db=fake_cloud_db):
             pass
+
+
+def test_parse_rss_skips_empty_image_paragraph():
+    from backend.ai_pipeline.sources import NewsSource, parse_rss_bytes
+
+    xml = (
+        b'<?xml version="1.0" encoding="UTF-8"?>'
+        b'<rss version="2.0"><channel>'
+        b'<item><title>Headline</title><link>https://example.com/a</link>'
+        b'<description>Lead text here&lt;p&gt;&lt;img src="https://example.com/i.jpg"/&gt;&lt;/p&gt;</description>'
+        b'</item></channel></rss>'
+    )
+    items = parse_rss_bytes(xml, NewsSource(name="Mako", rss_url="https://example.com/rss"))
+    assert len(items) == 1
+    assert items[0]["original_text"] == "Lead text here"
+
+
+def test_fetch_from_source_decompresses_gzip(monkeypatch):
+    import gzip
+    from backend.ai_pipeline import sources as sources_mod
+    from backend.ai_pipeline.sources import NewsSource
+
+    xml = (
+        b'<?xml version="1.0" encoding="UTF-8"?>'
+        b'<rss version="2.0"><channel>'
+        b'<item><title>Hello</title><link>https://example.com/b</link>'
+        b'<description>Body</description></item></channel></rss>'
+    )
+    gz_bytes = gzip.compress(xml)
+
+    class _FakeResp:
+        headers = {"Content-Encoding": "gzip"}
+        def read(self, n=-1):
+            return gz_bytes[:n] if n >= 0 else gz_bytes
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(sources_mod, "urlopen", lambda req, timeout=20: _FakeResp())
+    items = sources_mod.fetch_from_source(NewsSource(name="Walla", rss_url="https://example.com/rss"))
+    assert len(items) == 1
+    assert items[0]["title"] == "Hello"
+
+
+def test_build_sentence_semantic_verifier_wraps_sentence():
+    from types import SimpleNamespace
+    from backend.ai_pipeline.worker import build_sentence_semantic_verifier
+
+    captured = {}
+    def _fake_verify(article, candidate, prefs):
+        captured["article"] = article
+        captured["candidate"] = candidate
+        captured["prefs"] = prefs
+        return {"meaning_preserved": True}
+
+    verifier = build_sentence_semantic_verifier(SimpleNamespace(verify_semantics=_fake_verify))
+    res = verifier({"sentence_id": "s1", "text": "orig"}, "rewritten", {"violence": 5})
+    assert res == {"meaning_preserved": True}
+    assert captured["article"]["original_text"] == "orig"
+    assert captured["candidate"]["adapted_text"] == "rewritten"
+    assert captured["prefs"] == {"violence": 5}
+
+
+def test_token_usage_tracker_accumulates_without_double_counting():
+    from types import SimpleNamespace
+    from backend.ai_pipeline.worker import _TokenUsageTracker
+
+    tracker = _TokenUsageTracker()
+    resp1 = SimpleNamespace(usage=SimpleNamespace(prompt_tokens=10, completion_tokens=5, total_tokens=15))
+    resp2 = SimpleNamespace(usage=SimpleNamespace(prompt_tokens=20, completion_tokens=10, total_tokens=30))
+
+    class _Completions:
+        def create(self):
+            return resp1
+        def parse(self):
+            self.create()
+            return resp2
+
+    client = SimpleNamespace(chat=SimpleNamespace(completions=_Completions()))
+    tracker.attach(client)
+    tracker.attach(client)
+    client.chat.completions.create()
+    client.chat.completions.parse()
+    assert tracker.to_dict() == {
+        "calls": 2,
+        "prompt_tokens": 30,
+        "completion_tokens": 15,
+        "total_tokens": 45,
+    }
+
+
+def test_worker_parse_args_limit(monkeypatch):
+    import sys
+    from backend.ai_pipeline.worker import _parse_args
+
+    monkeypatch.setattr(sys, "argv", ["worker.py"])
+    assert _parse_args().limit == 3
+    monkeypatch.setattr(sys, "argv", ["worker.py", "--limit", "7"])
+    assert _parse_args().limit == 7
