@@ -1,3 +1,4 @@
+import './Newsroom.css'
 import { useState } from 'react'
 
 import type { Article } from '../types/article'
@@ -62,7 +63,7 @@ function ArticlePage({
 
                 <h1>{article.title}</h1>
 
-                <p>{article.source}</p>
+
 
             </div>
 
@@ -75,9 +76,7 @@ function ArticlePage({
                 </h3>
 
                 <p>
-                    {article.reference
-                        ? 'העדכון עבר בדיקות אוטומטיות מול הטקסט שנקלט. ייתכנו טעויות.'
-                        : 'סיפור בדיוני של SafeNews. ההתאמה עברה בדיקות אוטומטיות מול הטקסט המקורי.'}
+                    ההתאמה נבדקה אוטומטית מול הטקסט המקורי. ייתכנו טעויות.
                 </p>
 
             </div>
@@ -89,29 +88,6 @@ function ArticlePage({
                 ))}
 
             </div>
-
-            {article.reference && (
-                <div className="content-card">
-                    {article.credit && (
-                        <p>
-                            עיבוד של מבזק מאת
-                            {' '}<a href={article.credit} target="_blank" rel="noreferrer">
-                                כותבי ויקיפדיה העברית
-                            </a>
-                            {' '}· המקור והעיבוד ברישיון
-                            {' '}<a href="https://creativecommons.org/licenses/by-sa/4.0/"
-                                target="_blank" rel="noreferrer">CC BY-SA 4.0</a>
-                        </p>
-                    )}
-                    <details>
-                        <summary>פרטי הדיווח החיצוני</summary>
-                        <p>באתר החיצוני עלולים להופיע תכנים שאינם מותאמים להעדפות שלך.</p>
-                        <a href={article.reference} target="_blank" rel="noreferrer">
-                            מעבר אל {new URL(article.reference).hostname}
-                        </a>
-                    </details>
-                </div>
-            )}
 
             <div className="content-card transparency-card">
 
@@ -163,6 +139,26 @@ function ArticlePage({
                 )}
 
             </div>
+
+            {article.reference && (
+                <div className="newsroom-credit">
+                    {article.credit && (
+                        <p>
+                            עיבוד של מבזק מאת
+                            {' '}<a href={article.credit} target="_blank" rel="noreferrer">
+                                כותבי ויקיפדיה העברית
+                            </a>
+                            {' '}· המקור והעיבוד ברישיון
+                            {' '}<a href="https://creativecommons.org/licenses/by-sa/4.0/"
+                                target="_blank" rel="noreferrer">CC BY-SA 4.0</a>
+                        </p>
+                    )}
+                    <a href={article.reference} target="_blank" rel="noreferrer">
+                        מקור חיצוני · <bdi>{new URL(article.reference).hostname.replace(/^www[.]/, '')}</bdi>
+                    </a>
+                    <span> · התוכן בקישור אינו מותאם להעדפות שלך</span>
+                </div>
+            )}
 
             <div style={{ marginTop: '28px' }}>
 

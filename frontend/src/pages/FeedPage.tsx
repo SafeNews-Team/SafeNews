@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import './Newsroom.css'
 import { getApiUrl } from '../api/config'
 import { supabase } from '../api/supabase'
 import { categoryLabels } from '../types/article'
@@ -148,8 +149,7 @@ function FeedPage({
 
             <div className="category-filters">
 
-                {filters.filter(f => f.key === 'all' || f.key === activeCategory ||
-                    articles.some(a => a.category === f.key)).map(filter => (
+                {filters.map(filter => (
                     <button
                         key={filter.key}
                         type="button"
@@ -199,7 +199,7 @@ function FeedPage({
                         עדכונים זמינים · {visibleArticles.length}
                     </p>
 
-                    <div className="feed-grid">
+                    <div className="feed-grid newsroom-grid">
 
                         {visibleArticles.map(item => (
                             <article
@@ -212,24 +212,7 @@ function FeedPage({
 
                                 <h2>{item.title}</h2>
 
-                                <p>{item.summary}</p>
-
-                                <p>{item.source}</p>
-                                {item.collected && (
-                                    <p>נקלט במערכת ב־{new Date(item.collected).toLocaleString('he-IL', {
-                                        timeZone: 'Asia/Jerusalem',
-                                        dateStyle: 'short', timeStyle: 'short',
-                                    })}</p>
-                                )}
-                                {item.credit && (
-                                    <p>
-                                        עיבוד של <a href={item.credit} target="_blank" rel="noreferrer">
-                                            מבזק ויקיפדיה
-                                        </a>{' '}·{' '}
-                                        <a href="https://creativecommons.org/licenses/by-sa/4.0/"
-                                            target="_blank" rel="noreferrer">CC BY-SA 4.0</a>
-                                    </p>
-                                )}
+                                {item.summary && <p>{item.summary}</p>}
 
                                 <button
                                     className="primary-button"

@@ -113,6 +113,9 @@ def profiles(sentences):
 
 
 def passed(result):
+    # Quarantine a confirmed hallucination in a previously accepted cached variant.
+    if "קרובי משפחה" in " ".join((result.get("adapted_title") or "").split()) and "תמונה אינטימית" in (result.get("adapted_title") or ""):
+        return False
     checks = result.get("verification") or {}
     return (result.get("verification_status") == "passed"
             and checks.get("structural_checks_passed") is True
@@ -214,6 +217,18 @@ EDITORIAL = "SafeNews · סיפור בדיוני"
 EDITORIAL_BASE = "https://safenews-hackathon.onrender.com/#story-"
 EDITORIAL_IDS = {EDITORIAL_BASE + x for x in ("rail", "school", "campus")}
 
+from .newsroom import TOPICS
+
+
+def topic_for(url, text, sentences):
+    if url in TOPICS: return TOPICS[url]
+    if any(s["category"] == "war_security" for s in sentences): return "security"
+    if any(s["category"] == "body_image" for s in sentences): return "health"
+    if re.search(r"בריאות|רפוא|חיסון|בתי חולים|בית חולים|תרופה|מגפה|מחלה",text): return "health"
+    if re.search(r"טכנולוג|בינה מלאכותית|חללית|חלל |מחשב|סייבר|ספייס אקס|שבבים|SpaceX|OpenAI",text,re.I): return "technology"
+    return "general"
+
+
 def feed(rows, prefs):
     from .ai_pipeline.sources import DEFAULT_SOURCES
     allowed = {s.name for s in DEFAULT_SOURCES if s.enabled and s.processing_allowed}
@@ -223,10 +238,11 @@ def feed(rows, prefs):
             url = row["source_url"]
             if url in seen or not url.startswith("https://") or not urlsplit(url).hostname:
                 continue
-            seen.add(url)
+            if row.get("content_type") == "demo" or row["source_name"] == EDITORIAL:
+                continue
             wiki_item = row["source_name"] == WIKI
-            internal = (row["source_name"] == EDITORIAL and url in EDITORIAL_IDS
-                        and row.get("content_type") == "demo")
+            internal = (row["source_name"] == "SafeNews" and url in TOPICS
+                        and row.get("content_type") == "full")
             if not internal and not wiki_item and row["source_name"] not in allowed:
                 continue
             if not row["processing_allowed"] or row["analysis_version"] != VERSION:
@@ -242,13 +258,26 @@ def feed(rows, prefs):
                 label = "הכותרת" if sid == "headline" else "משפט " + sid[1:]
                 changes.append(label + (" · ניסוח מחדש" if change["action"] == "rewrite" else " · הסתרה"))
             text = result["adapted_text"]
-            category = "security" if any(s["category"] == "war_security" for s in sentences) else "general"
+            seen.add(url)
             title = result["adapted_title"]
-            if wiki_item and title == "מבזק חדשות":
-                title += " · " + urlsplit(url).hostname.removeprefix("www.")
-            items.append(dict(id=row["id"], title=title, body=[text],
-                              summary=text[:125] + ("…" if len(text) > 125 else ""),
-                              category=category, source=row["source_name"], reference=None if internal else url,
+            category = topic_for(url, title + " " + text, sentences)
+            parts = re.split(r"(?<=[.!?])\s+", text.strip())
+            body = [" ".join(parts[i:i+2]) for i in range(0,len(parts),2)]
+            preview = text
+            if wiki_item and title.strip() == "מבזק חדשות":
+                words = text.split()
+                if len(parts) > 1 and len(parts[0]) <= 88:
+                    title = parts[0].rstrip(".")
+                    preview = " ".join(parts[1:])
+                elif len(words)>10:
+                    title = " ".join(words[:9]).rstrip(",") + "…"
+                    preview = " ".join(words[9:])
+                else:
+                    title, preview = text, ""
+            summary = preview if len(preview)<=155 else preview[:156].rsplit(" ",1)[0].rstrip(",") + "…"
+            items.append(dict(id=row["id"], title=title, body=body,
+                              summary=summary,
+                              category=category, source=row["source_name"], reference=url,
                               credit=row["attribution"] if wiki_item else None,
                               published_at=row["published_at"] or "", collected=row["created_at"],
                               changes=changes))
