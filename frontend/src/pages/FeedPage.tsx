@@ -114,6 +114,13 @@ function FeedPage({
     }, [war_security, sexual_harm_violence, body_image, key])
 
     const articles = currentResult?.items ?? []
+    // A topic without articles gets no button. The active one stays, so it can be left.
+    const visibleFilters = filters.filter(filter =>
+        filter.key === 'all' ||
+        filter.key === activeCategory ||
+        articles.some(item => item.category === filter.key)
+    )
+
     const visibleArticles = articles.filter(item =>
         activeCategory === 'all' || item.category === activeCategory
     )
@@ -157,7 +164,7 @@ function FeedPage({
 
             <div className="category-filters" role="group" aria-label="סינון לפי נושא">
 
-                {filters.map(filter => (
+                {visibleFilters.map(filter => (
                     <button
                         key={filter.key}
                         type="button"

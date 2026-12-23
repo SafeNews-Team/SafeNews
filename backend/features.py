@@ -112,6 +112,11 @@ def prepare(row, cat, adapter, remaining):
             if attempt: raise
     sentences = analysis['sentences']
     todo = {}
+    original = dict.fromkeys(live.CATEGORY_MAPPING, 0)
+    todo[live.signature(sentences, original)] = original
+    # The most protected version comes first: the feed can fall back to it at any level.
+    strongest = dict.fromkeys(live.CATEGORY_MAPPING, 10)
+    todo.setdefault(live.signature(sentences, strongest), strongest)
     for n in (0, 8, 5, 10, 7, 3, 6, 4, 2, 9, 1):
         prefs = dict.fromkeys(live.CATEGORY_MAPPING, 0)
         if cat: prefs[cat] = n
@@ -131,7 +136,7 @@ def prepare(row, cat, adapter, remaining):
             print('VERIFIER ERROR',diagnostic(exc),flush=True)
             raise
     for key, prefs in todo.items():
-        for _ in range(2 if not any(prefs.values()) else 1):
+        for _ in range(2 if prefs in (original, strongest) else 1):
             if remaining() < 1 + key.split(',').count('rewrite'): break
             result = live.personalize_article({**row, 'analysis':analysis}, prefs,
                 rewrite_sentence=checked_rewrite, verify_semantics=verifier)
@@ -162,7 +167,7 @@ def report(analysis, cat):
     return 0 in levels
 
 
-def main():
+def main(stories=STORIES, calls=18, confirm=False):
     db = get_db()
     adapter = OpenAIAdapter.from_env()
     remote = adapter.client.with_options(max_retries=0,timeout=75).chat.completions
@@ -178,9 +183,9 @@ def main():
     adapter.client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(
         parse=wrap(remote.parse),create=wrap(remote.create))))
     ok = 0
-    for slug, topic, cat, url, title, body in STORIES:
+    for slug, topic, cat, url, title, body in stories:
         print(slug, topic, title, flush=True)
-        stop = usage[0] + 18
+        stop = usage[0] + calls
         row = dict(title=title,original_text=body,source_url=url,source_name='SafeNews',
                    processing_allowed=True,content_type='full',attribution=url)
         try:
@@ -197,14 +202,16 @@ def main():
                 continue
             analysis = prepare(row,cat,adapter,lambda: stop-usage[0])
             if not report(analysis,cat): continue
+            if confirm and input('Publish this story? Type YES to approve, Enter to skip: ').strip().upper()!='YES':
+                continue
             row.update(analysis=analysis,analysis_version=live.VERSION,analyzed_at=datetime.now(timezone.utc).isoformat())
             if db.table('articles').upsert(row,on_conflict='source_url,content_hash',ignore_duplicates=True).execute().data:
                 ok += 1
                 print('SAVED',slug,flush=True)
         except Exception as exc:
             print('ERROR',slug,diagnostic(exc),flush=True)
-    print('READY',ok,'/',len(STORIES),'| Calls:',usage[0],'| Reported tokens:',usage[1])
-    if ok != len(STORIES): raise SystemExit(1)
+    print('READY',ok,'/',len(stories),'| Calls:',usage[0],'| Reported tokens:',usage[1])
+    if ok != len(stories): raise SystemExit(1)
 
 
 if __name__=='__main__': main()

@@ -35,7 +35,8 @@ STORIES = [
   "בנקודה הרחוקה ביותר במסע הפרידו בין אנשי הצוות לכדור הארץ 252,756 מייל. את הקטע האחרון בדרך הביתה הם עברו בכלי תחבורה מוכר יותר. "
   "אחרי הנחיתה במים סייע צוות חילוץ לאסטרונאוטים לצאת מהחללית בלב ים, ומסוק העביר אותם אל הספינה שהמתינה באזור.")
 ]
-TOPICS = {s[3]:s[1] for s in STORIES}
+from .more_stories import MORE_STORIES
+TOPICS = {s[3]:s[1] for s in STORIES + MORE_STORIES}
 RAMOT_URL = 'https://www.mako.co.il/news-military/2025_q3/Article-88622adff382991027.htm'
 TOPICS[RAMOT_URL] = 'security'
 DIGITAL_URL = 'https://www.justice.gov/usao-ndga/pr/atlanta-man-pleads-guilty-sextortion-scheme-after-targeting-young-women-internet'

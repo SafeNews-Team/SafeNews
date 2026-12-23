@@ -1,8 +1,12 @@
 """Offline tests for the feed that readers receive."""
+import re
 import unittest
+from unittest.mock import patch
 
 from backend.live import CATEGORY_MAPPING, VERSION, choose_variant, feed, signature, summarize, support_for
-from backend.newsroom import DIGITAL_URL
+from backend import features, live
+from backend.more_stories import MORE_STORIES
+from backend.newsroom import DIGITAL_URL, STORIES, TOPICS
 
 NONE = dict.fromkeys(CATEGORY_MAPPING, 0)
 
@@ -96,6 +100,55 @@ class FeedTests(unittest.TestCase):
         item, = feed([row], NONE)
         self.assertEqual(item["summary"], body)
         self.assertEqual(item["support"], ["sexual", "online", "emotional"])
+
+
+class BriefTests(unittest.TestCase):
+
+    def test_short_bulletins_are_not_shown(self):
+        text = "שוטרים נפצעו בהפגנה."
+        sentences = [sentence("headline", "מבזק חדשות"), sentence("s1", text)]
+        base = dict(adapted_title="מבזק חדשות", adapted_text=text, changes=[], verification_status="passed",
+                    verification=dict(structural_checks_passed=True, semantic_check="passed"))
+        row = dict(id="1", title="מבזק חדשות", original_text=text, source_name=live.WIKI,
+                   source_url="https://example.com/a", content_type="excerpt", processing_allowed=True,
+                   analysis_version=VERSION, attribution="", published_at=None, created_at="2026-12-23",
+                   analysis=dict(sentences=sentences, variants={signature(sentences, NONE): base}))
+        self.assertEqual(feed([row], NONE), [])
+        with patch.object(live, "SHOW_BRIEFS", True):
+            self.assertEqual(len(feed([row], NONE)), 1)
+
+
+class MoreStoriesTests(unittest.TestCase):
+
+    def test_links_and_topics(self):
+        urls = [story[3] for story in STORIES + MORE_STORIES]
+        self.assertEqual(len(urls), len(set(urls)))
+        for _, topic, category, url, _, _ in MORE_STORIES:
+            self.assertEqual(TOPICS[url], topic)
+            self.assertTrue(category is None or category in CATEGORY_MAPPING)
+
+    def test_each_story_reaches_the_feed_at_every_level(self):
+        """Real preparation and feed code. Only the AI answers are replaced."""
+        class FakeAI:
+            def rewrite_sentence(self, item, preferences):
+                return "ניסוח עדין: " + item["text"]
+
+            def verify_semantics(self, *args):
+                return dict(source_supported=True, essential_facts_preserved=True,
+                            attribution_preserved=True, sensitivity_appropriate=True)
+
+        for _, _, category, url, title, body in MORE_STORIES:
+            lines = re.split(r"(?<=[.!?])\s+", body)
+            sentences = [{**sentence(sid, text, category or "neutral", 6 if category else 0),
+                          "claim_type": "reported_fact", "hard_entities": []}
+                         for sid, text in [("headline", title)] + [(f"s{i}", x) for i, x in enumerate(lines, 1)]]
+            row = dict(id="1", title=title, original_text=body, source_name="SafeNews", source_url=url,
+                       content_type="full", processing_allowed=True, analysis_version=VERSION, attribution=url,
+                       published_at=None, created_at="2026-12-23")
+            with self.subTest(title), patch.object(features, "indexed", return_value={"sentences": sentences}):
+                row["analysis"] = features.prepare(row, category, FakeAI(), lambda: 100)
+                for level in range(11):
+                    self.assertEqual(len(feed([row], dict.fromkeys(CATEGORY_MAPPING, level))), 1)
 
 
 if __name__ == "__main__":

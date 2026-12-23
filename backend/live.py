@@ -17,6 +17,7 @@ VERSION = "brief-v1"
 WIKI = "ויקיפדיה העברית · חדשות ואקטואליה"
 LICENSE = "https://creativecommons.org/licenses/by-sa/4.0/"
 LIMIT = 32
+SHOW_BRIEFS = False  # Short Wikipedia bulletins. The feed shows full stories only.
 log = logging.getLogger("safenews")
 
 
@@ -83,6 +84,8 @@ def collect():
                 log.warning("%s unavailable: %s", source.name, type(error).__name__)
 
 
+    if not SHOW_BRIEFS:
+        return
     try:
         yield from wiki()
     except Exception as error:
@@ -290,6 +293,8 @@ def feed(rows, prefs):
             if row.get("content_type") == "demo" or row["source_name"] == EDITORIAL:
                 continue
             wiki_item = row["source_name"] == WIKI
+            if wiki_item and not SHOW_BRIEFS:
+                continue
             internal = (row["source_name"] == "SafeNews" and url in TOPICS
                         and row.get("content_type") == "full")
             if not internal and not wiki_item and row["source_name"] not in allowed:
