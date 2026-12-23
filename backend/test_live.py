@@ -1,11 +1,13 @@
 """Offline tests for the feed that readers receive."""
+import json
 import re
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from backend.live import CATEGORY_MAPPING, VERSION, choose_variant, feed, signature, summarize, support_for
 from backend import features, live
-from backend.more_stories import MORE_STORIES
+from backend.more_stories import ANCHORS, MORE_STORIES
 from backend.newsroom import DIGITAL_URL, STORIES, TOPICS
 
 NONE = dict.fromkeys(CATEGORY_MAPPING, 0)
@@ -80,6 +82,13 @@ class VariantTests(unittest.TestCase):
         variants[signature(self.sentences, self.levels[8])]["verification_status"] = "failed"
         self.assertIsNone(choose_variant(variants, self.sentences, self.levels[8]))
 
+    def test_version_rejected_by_an_editor_is_skipped(self):
+        for title in live.REJECTED_TITLES:
+            variants = self.variants(0, 6, 8)
+            variants[signature(self.sentences, self.levels[6])]["adapted_title"] = title + "."
+            chosen = choose_variant(variants, self.sentences, self.levels[6])
+            self.assertEqual(chosen["adapted_title"], "v8")
+
     def test_no_sensitivity_gets_only_the_original(self):
         self.assertIsNone(choose_variant(self.variants(8), self.sentences, NONE))
 
@@ -126,6 +135,27 @@ class MoreStoriesTests(unittest.TestCase):
         for _, topic, category, url, _, _ in MORE_STORIES:
             self.assertEqual(TOPICS[url], topic)
             self.assertTrue(category is None or category in CATEGORY_MAPPING)
+
+    def test_inexact_ai_entities_do_not_block_a_story(self):
+        """The real failure: the model returned a name that is not in the sentence."""
+        def parse(messages, **kwargs):
+            source = json.loads(messages[1]["content"])
+            label = dict(category="neutral", sensitivity_score=0, essential=True, public_safety=False,
+                         claim_type="reported_fact", essential_facts=[],
+                         hard_entities=[dict(type="place", value="שם שלא מופיע")])
+            parsed = SimpleNamespace(model_dump=lambda: {key: dict(label) for key in source})
+            message = SimpleNamespace(refusal=None, parsed=parsed)
+            return SimpleNamespace(choices=[SimpleNamespace(finish_reason="stop", message=message)])
+
+        adapter = SimpleNamespace(model="test", client=SimpleNamespace(chat=SimpleNamespace(
+            completions=SimpleNamespace(parse=parse))))
+        for _, _, _, url, title, body in MORE_STORIES:
+            with self.subTest(title):
+                row = dict(title=title, original_text=body, source_url=url, processing_allowed=True)
+                analysis = features.indexed(row, adapter)
+                found = {s["sentence_id"]: [e["value"] for e in s["hard_entities"]]
+                         for s in analysis["sentences"] if s["hard_entities"]}
+                self.assertEqual(found, ANCHORS[url])
 
     def test_each_story_reaches_the_feed_at_every_level(self):
         """Real preparation and feed code. Only the AI answers are replaced."""

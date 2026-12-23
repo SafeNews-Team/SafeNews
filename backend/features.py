@@ -50,6 +50,18 @@ def anchor(source, labels):
                 raise ValueError(f'{key}: entity outside its source sentence')
 
 
+def bind_reviewed(source, labels, anchors):
+    """Drop entities the model did not copy exactly and require the reviewed ones instead."""
+    for key,text in source.items():
+        entities = [e for e in labels[key]['hard_entities']
+                    if e['value'].strip() and contains_entity(text,e['value'])]
+        for value in anchors.get(key,[]):
+            if not contains_entity(text,value): raise ValueError('Source anchor mismatch')
+            if not any(e['value']==value for e in entities):
+                entities.append({'type':'literal','value':value})
+        labels[key]['hard_entities'] = entities
+
+
 def indexed(row, adapter):
     if row.get('processing_allowed') is not True:
         raise ValueError('Processing not allowed')
@@ -77,7 +89,10 @@ def indexed(row, adapter):
     from .school import TITLE, BODY, bind
     from .newsroom import RAMOT_URL
     from .newsroom import DIGITAL_URL
-    if row.get('source_url') == DIGITAL_URL:
+    from .more_stories import ANCHORS
+    if row.get('source_url') in ANCHORS:
+        bind_reviewed(source,labels,ANCHORS[row['source_url']])
+    elif row.get('source_url') == DIGITAL_URL:
         from .digital import bind as bind_digital
         bind_digital(source,labels)
     elif row.get('source_url') == RAMOT_URL:

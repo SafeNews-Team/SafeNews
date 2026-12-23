@@ -115,7 +115,18 @@ def profiles(sentences):
                 break
 
 
+# Versions that passed the AI check but were rejected by an editor on 23 December 2026.
+REJECTED_TITLES = {
+    "תלמידה גילתה שתמונה שלה מופצת בבית הספר",  # Lost the fact that the image is fake.
+    "תלמידה גילתה שמפיצה תמונה מזויפת שלה בבית הספר",  # Reads as if she shared it herself.
+}
+REJECTED_OPENINGS = ("ציור אחד היה אמור להיות דומה לגוף שלהם",)  # Starts without its context.
+
+
 def passed(result):
+    if ((result.get("adapted_title") or "").strip().rstrip(".") in REJECTED_TITLES
+            or (result.get("adapted_text") or "").startswith(REJECTED_OPENINGS)):
+        return False
     # Quarantine a confirmed hallucination in a previously accepted cached variant.
     if "קרובי משפחה" in " ".join((result.get("adapted_title") or "").split()) and "תמונה אינטימית" in (result.get("adapted_title") or ""):
         return False
@@ -320,8 +331,12 @@ def feed(rows, prefs):
             # Correct a spelling error only in adapted copy, before building the preview.
             if internal and result["changes"] and url == "https://www.ynet.co.il/news/article/hysfvnezxg":
                 text = text.replace("והשליחו חפצים לעבר שוטרים", "והשליכו חפצים לעבר שוטרים")
+            if internal and result["changes"]:
+                text = text.replace("ותכופות ההפוגעים", "ולעיתים קרובות הפוגעים")
             seen.add(url)
             title = result["adapted_title"]
+            if internal and result["changes"]:
+                title = title.strip().removesuffix(".")
             from .newsroom import RAMOT_URL
             if internal and url == RAMOT_URL:
                 title = "מהארכיון · 8.9.2025 | " + title
