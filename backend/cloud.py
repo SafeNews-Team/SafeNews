@@ -16,7 +16,7 @@ def read_feed(preferences: Preferences, response: Response, user_id: str = Depen
     cutoff = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()
     try:
         rows = (get_read_client().table("articles")
-                .select("id,source_name,source_url,created_at,published_at,analysis,analysis_version,attribution,processing_allowed")
+                .select("id,source_name,source_url,created_at,published_at,analysis,analysis_version,attribution,processing_allowed,content_type")
                 .eq("analysis_version", VERSION).gte("created_at", cutoff)
                 .order("created_at", desc=True).limit(40).execute().data)
         return {"items": feed(rows, preferences.model_dump())}

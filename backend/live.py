@@ -210,6 +210,10 @@ def run():
         db.rpc("sn_release_worker_lock", lock).execute()
 
 
+EDITORIAL = "SafeNews · סיפור בדיוני"
+EDITORIAL_BASE = "https://safenews-hackathon.onrender.com/#story-"
+EDITORIAL_IDS = {EDITORIAL_BASE + x for x in ("rail", "school", "campus")}
+
 def feed(rows, prefs):
     from .ai_pipeline.sources import DEFAULT_SOURCES
     allowed = {s.name for s in DEFAULT_SOURCES if s.enabled and s.processing_allowed}
@@ -221,7 +225,9 @@ def feed(rows, prefs):
                 continue
             seen.add(url)
             wiki_item = row["source_name"] == WIKI
-            if not wiki_item and row["source_name"] not in allowed:
+            internal = (row["source_name"] == EDITORIAL and url in EDITORIAL_IDS
+                        and row.get("content_type") == "demo")
+            if not internal and not wiki_item and row["source_name"] not in allowed:
                 continue
             if not row["processing_allowed"] or row["analysis_version"] != VERSION:
                 continue
@@ -242,7 +248,7 @@ def feed(rows, prefs):
                 title += " · " + urlsplit(url).hostname.removeprefix("www.")
             items.append(dict(id=row["id"], title=title, body=[text],
                               summary=text[:125] + ("…" if len(text) > 125 else ""),
-                              category=category, source=row["source_name"], reference=url,
+                              category=category, source=row["source_name"], reference=None if internal else url,
                               credit=row["attribution"] if wiki_item else None,
                               published_at=row["published_at"] or "", collected=row["created_at"],
                               changes=changes))
