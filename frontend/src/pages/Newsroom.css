@@ -13,3 +13,11 @@
 .newsroom-credit a { color: #19584b; text-underline-offset: .18em; }
 .newsroom-credit p { margin: 0 0 .3rem; }
 .article-body p { max-width: 68ch; margin: 0 auto 1.15em; line-height: 1.9; }
+
+.sn-compare { margin-block: 1rem; }
+.sn-pair { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,265px),1fr)); gap: 1rem; margin-block: 1rem; }
+.sn-pair section { background: white; border: 1px solid #dbe3df; padding: 1.2rem; border-radius: 18px; }
+.sn-pair section:last-child { background: #e6f3ed; border-color: #96bead; }
+.sn-pair strong { color: #225e52; font-size: .94rem; }
+.sn-pair h2 { margin-block: .75rem; font-size: 1.3rem; line-height: 1.4; }
+.sn-pair p { line-height: 1.7; }

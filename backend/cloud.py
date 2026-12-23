@@ -16,10 +16,10 @@ def read_feed(preferences: Preferences, response: Response, user_id: str = Depen
     cutoff = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()
     try:
         rows = (get_read_client().table("articles")
-                .select("id,source_name,source_url,created_at,published_at,analysis,analysis_version,attribution,processing_allowed,content_type")
+                .select("id,title,original_text,source_name,source_url,created_at,published_at,analysis,analysis_version,attribution,processing_allowed,content_type")
                 .eq("analysis_version", VERSION).or_(f"created_at.gte.{cutoff},source_name.eq.SafeNews")
                 .order("created_at", desc=True).limit(40).execute().data)
-        return {"items": feed(rows, preferences.model_dump())}
+        return {"items": feed(rows, preferences.model_dump()), "levels": preferences.model_dump()}
     except Exception as error:
         log.error("Feed failed: %s", type(error).__name__)
         raise HTTPException(503, "Feed unavailable") from None
