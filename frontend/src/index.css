@@ -14,7 +14,7 @@
 
   --shadow: 0 4px 20px rgba(36, 94, 80, 0.06);
 
-  font-family: Arial, sans-serif;
+  font-family: 'Heebo Variable', Arial, sans-serif;
   color: var(--text);
   background-color: var(--background);
   font-synthesis: none;

@@ -2,8 +2,8 @@ import './Newsroom.css'
 import { useState } from 'react'
 
 import type { Article } from '../types/article'
-import { categoryLabels } from '../types/article'
 
+import ArticleDetails from '../components/ArticleDetails'
 import ArticleFeedback from '../components/ArticleFeedback'
 import type { FeedbackPayload } from '../api/user'
 
@@ -12,6 +12,20 @@ interface ArticlePageProps {
     onBack: () => void
     learningEnabled: boolean
     onFeedback: (payload: FeedbackPayload) => Promise<string>
+}
+
+// The API describes every change as "<where> · <what was done>".
+function describeChanges(changes: string[]): string {
+
+    const hidden = changes.filter(change => change.endsWith('הסתרה')).length
+    const rewritten = changes.length - hidden
+
+    return [
+        rewritten === 1 && 'קטע אחד נוסח מחדש',
+        rewritten > 1 && `${rewritten} קטעים נוסחו מחדש`,
+        hidden === 1 && 'משפט אחד הוסתר',
+        hidden > 1 && `${hidden} משפטים הוסתרו`,
+    ].filter(Boolean).join(', ')
 }
 
 function ArticlePage({
@@ -41,43 +55,42 @@ function ArticlePage({
                 → חזרה לחדשות שלי
             </button>
 
-            <div className="article-meta">
+            <header className="article-header">
+                <ArticleDetails article={article} />
+                <h1>{article.title}</h1>
+            </header>
 
-                <span className="article-category">
-                    {categoryLabels[article.category]}
-                </span>
+            <div className="article-adaptation">
 
-                {article.published_at && (
-                    <time dateTime={article.published_at}>
-                        {new Date(
-                            article.published_at
-                        ).toLocaleDateString('he-IL', {
-                            timeZone: 'Asia/Jerusalem',
-                        })}
-                    </time>
+                {article.changes.length > 0 ? (
+                    <>
+                        <button
+                            type="button"
+                            aria-expanded={showChanges}
+                            onClick={() => setShowChanges(previous => !previous)}
+                        >
+                            <span>
+                                <strong>הכתבה הותאמה לרמות הרגישות שלך</strong>
+                                {describeChanges(article.changes)}
+                            </span>
+                            <span className="article-adaptation-toggle">
+                                {showChanges ? 'סגירה' : 'מה השתנה?'}
+                            </span>
+                        </button>
+
+                        {showChanges && (
+                            <ul>
+                                {article.changes.map((change, index) => (
+                                    <li key={index}>{change}</li>
+                                ))}
+                            </ul>
+                        )}
+                    </>
+                ) : (
+                    <p><strong>לא נדרשו שינויים בכתבה לפי ההעדפות שלך</strong></p>
                 )}
 
-            </div>
-
-            <div className="page-heading">
-
-                <h1>{article.title}</h1>
-
-
-
-            </div>
-
-            <div className="adaptation-banner">
-
-                <h3>
-                    {article.changes.length > 0
-                        ? 'הכתבה הותאמה להעדפות שלך'
-                        : 'לא נדרשו שינויים בכתבה'}
-                </h3>
-
-                <p>
-                    ההתאמה נבדקה אוטומטית מול הטקסט המקורי. ייתכנו טעויות.
-                </p>
+                <p>הטקסט נבדק אוטומטית מול המקור. ייתכנו טעויות.</p>
 
             </div>
 
@@ -86,57 +99,6 @@ function ArticlePage({
                 {article.body.map((paragraph, index) => (
                     <p key={index}>{paragraph}</p>
                 ))}
-
-            </div>
-
-            <div className="content-card transparency-card">
-
-                <button
-                    type="button"
-                    className="transparency-toggle"
-                    aria-expanded={showChanges}
-                    onClick={() =>
-                        setShowChanges(previous => !previous)
-                    }
-                >
-                    <span>מה השתנה בכתבה?</span>
-
-                    <span aria-hidden="true">
-                        {showChanges ? '−' : '+'}
-                    </span>
-
-                </button>
-
-                {showChanges && (
-                    <div className="transparency-details">
-
-                        {article.changes.length > 0 ? (
-                            <>
-                                <p>
-                                    בוצעו {article.changes.length} שינויים.
-                                </p>
-
-                                <ul className="changes-list">
-
-                                    {article.changes.map(
-                                        (change, index) => (
-                                            <li key={index}>
-                                                {change}
-                                            </li>
-                                        )
-                                    )}
-
-                                </ul>
-                            </>
-                        ) : (
-                            <p>
-                                בהתאם להעדפות שלך,
-                                לא נדרשה התאמה של הכתבה.
-                            </p>
-                        )}
-
-                    </div>
-                )}
 
             </div>
 
@@ -160,7 +122,7 @@ function ArticlePage({
                 </div>
             )}
 
-            <div style={{ marginTop: '28px' }}>
+            <div className="article-response">
 
                 {message ? (
                     <p className="article-feedback-learning-note" role="status">{message}</p>

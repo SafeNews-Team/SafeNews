@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import './Newsroom.css'
 import { getApiUrl } from '../api/config'
 import { supabase } from '../api/supabase'
-import { categoryLabels } from '../types/article'
+import ArticleDetails from '../components/ArticleDetails'
 import type { Article, ArticleCategory } from '../types/article'
 import type { Preferences } from '../types/preferences'
 
@@ -111,58 +111,46 @@ function FeedPage({
         activeCategory === 'all' || item.category === activeCategory
     )
 
+    const today = new Date().toLocaleDateString('he-IL', {
+        timeZone: 'Asia/Jerusalem',
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+    })
+
     return (
-        <section className="page">
+        <section className="page newsroom">
 
-            <div className="page-heading">
-                <span className="eyebrow">
-                    מרחב החדשות האישי שלך
-                </span>
+            <div className="newsroom-top">
 
-                <h1>העדכון היומי</h1>
+                <div>
+                    <p className="newsroom-date">{today}</p>
+                    <h1>העדכון היומי</h1>
+                </div>
 
-                <p>
-                    להישאר בעניינים, בדרך שלך.
-                </p>
-            </div>
+                <div className="newsroom-preferences">
+                    <p>
+                        {hasPreferences
+                            ? 'הכתבות מותאמות לרמות הרגישות שבחרת'
+                            : 'עדיין לא בחרת רמות רגישות'}
+                    </p>
 
-            <div className="info-banner">
-
-                <h3>
-                    {hasPreferences
-                        ? 'ההתאמה מבוססת על ההעדפות שלך'
-                        : 'החדשות שלך. בדרך שלך.'}
-                </h3>
-
-                <p>
-                    אפשר לשנות את רמות הרגישות בכל עת.
-                </p>
-
-                <button
-                    className="primary-button"
-                    onClick={onOpenPreferences}
-                >
-                    ההעדפות שלי
-                </button>
+                    <button type="button" onClick={onOpenPreferences}>
+                        {hasPreferences ? 'שינוי ההעדפות' : 'בחירת העדפות'}
+                    </button>
+                </div>
 
             </div>
 
-            <div className="category-filters">
+            <div className="category-filters" role="group" aria-label="סינון לפי נושא">
 
                 {filters.map(filter => (
                     <button
                         key={filter.key}
                         type="button"
-                        className={`filter-button ${activeCategory === filter.key
-                                ? 'active'
-                                : ''
-                            }`}
-                        aria-pressed={
-                            activeCategory === filter.key
-                        }
-                        onClick={() =>
-                            setActiveCategory(filter.key)
-                        }
+                        className={`filter-button ${activeCategory === filter.key ? 'active' : ''}`}
+                        aria-pressed={activeCategory === filter.key}
+                        onClick={() => setActiveCategory(filter.key)}
                     >
                         {filter.label}
                     </button>
@@ -171,9 +159,14 @@ function FeedPage({
             </div>
 
             {loading && (
-                <p role="status">
-                    מתאימים עבורך את הכתבות...
-                </p>
+                <div className="news-grid" role="status">
+                    <span className="visually-hidden">מתאימים עבורך את הכתבות...</span>
+                    {[0, 1, 2].map(index => (
+                        <div key={index} className="news-card news-skeleton" aria-hidden="true">
+                            <span /><span /><span />
+                        </div>
+                    ))}
+                </div>
             )}
 
             {currentResult?.error && (
@@ -182,10 +175,9 @@ function FeedPage({
                     <p>{currentResult.error}</p>
 
                     <button
+                        type="button"
                         className="primary-button"
-                        onClick={() =>
-                            setRetry(previous => previous + 1)
-                        }
+                        onClick={() => setRetry(previous => previous + 1)}
                     >
                         ניסיון נוסף
                     </button>
@@ -194,55 +186,64 @@ function FeedPage({
             )}
 
             {!loading && !currentResult?.error && (
-                <>
-                    <p className="feed-caption">
-                        עדכונים זמינים · {visibleArticles.length}
-                    </p>
-
-                    <div className="feed-grid newsroom-grid">
+                visibleArticles.length > 0 ? (
+                    <div className="news-grid">
 
                         {visibleArticles.map(item => (
-                            <article
-                                key={item.id}
-                                className="content-card"
-                            >
-                                <span className="article-category">
-                                    {categoryLabels[item.category]}
-                                </span>
+                            <article key={item.id} className="news-card">
 
-                                <h2>{item.title}</h2>
+                                <ArticleDetails article={item} />
+
+                                <h2>
+                                    <button type="button" onClick={() => onOpenArticle(item)}>
+                                        {item.title}
+                                    </button>
+                                </h2>
 
                                 {item.summary && <p>{item.summary}</p>}
 
-                                <button
-                                    className="primary-button"
-                                    onClick={() =>
-                                        onOpenArticle(item)
-                                    }
-                                >
-                                    לקריאת הכתבה
-                                </button>
+                                <span className="news-more" aria-hidden="true">
+                                    לכתבה המלאה ←
+                                </span>
 
                             </article>
                         ))}
 
                     </div>
-
-                    {visibleArticles.length === 0 && (
+                ) : (
+                    <div className="news-empty">
+                        <h2>אין כרגע כתבות להצגה</h2>
                         <p>
-                            אין עדיין עדכונים מאומתים שמתאימים לבחירה שלך. הפיד מתעדכן אוטומטית.
+                            {activeCategory === 'all'
+                                ? 'עדיין אין עדכונים מאומתים שמתאימים להעדפות שלך. הפיד מתעדכן אוטומטית.'
+                                : 'עדיין אין עדכונים מאומתים בנושא הזה. אפשר לבחור נושא אחר.'}
                         </p>
-                    )}
-                </>
+                    </div>
+                )
             )}
 
-            {links.length > 0 && <details className="content-card">
-                <summary>כתבות נוספות באתרי החדשות · ללא התאמת רגישות</summary>
-                <p>הקישורים פותחים כתבות מקוריות מחוץ ל־SafeNews. ייתכן תוכן רגיש.</p>
-                {links.map(l => <p key={l.url}><a href={l.url} target="_blank" rel="noreferrer">
-                    {l.name} · {new Date(l.date).toLocaleString('he-IL', {timeZone:'Asia/Jerusalem',dateStyle:'short',timeStyle:'short'})}
-                </a></p>)}
-            </details>}
+            {links.length > 0 && (
+                <details className="news-links">
+                    <summary>כתבות באתרי חדשות אחרים, ללא התאמת רגישות</summary>
+                    <p>הקישורים פותחים כתבות מקוריות מחוץ ל־SafeNews. ייתכן תוכן רגיש.</p>
+                    <ul>
+                        {links.map(link => (
+                            <li key={link.url}>
+                                <a href={link.url} target="_blank" rel="noreferrer">{link.name}</a>
+                                {' '}
+                                <time dateTime={link.date}>
+                                    {new Date(link.date).toLocaleString('he-IL', {
+                                        timeZone: 'Asia/Jerusalem',
+                                        dateStyle: 'short',
+                                        timeStyle: 'short',
+                                    })}
+                                </time>
+                            </li>
+                        ))}
+                    </ul>
+                </details>
+            )}
+
         </section>
     )
 }
