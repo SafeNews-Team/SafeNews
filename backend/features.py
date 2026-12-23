@@ -74,7 +74,19 @@ def indexed(row, adapter):
     if choice.finish_reason!='stop' or choice.message.refusal or choice.message.parsed is None:
         raise ValueError('Refused or incomplete analysis')
     labels = choice.message.parsed.model_dump()
-    anchor(source,labels)
+    from .school import TITLE, BODY, bind
+    from .newsroom import RAMOT_URL
+    from .newsroom import DIGITAL_URL
+    if row.get('source_url') == DIGITAL_URL:
+        from .digital import bind as bind_digital
+        bind_digital(source,labels)
+    elif row.get('source_url') == RAMOT_URL:
+        from .ramot import bind as bind_archive
+        bind_archive(source,labels)
+    elif row['title']==TITLE and row['original_text']==BODY:
+        bind(source,labels)
+    else:
+        anchor(source,labels)
     analysis = ArticleAnalysis.model_validate({'sentences':[
         dict(labels[key],sentence_id=key,text=text) for key,text in source.items()
     ]}).model_dump()
@@ -100,7 +112,7 @@ def prepare(row, cat, adapter, remaining):
             if attempt: raise
     sentences = analysis['sentences']
     todo = {}
-    for n in (0, 5, 10, 7, 3, 6, 4, 8, 2, 9, 1):
+    for n in (0, 8, 5, 10, 7, 3, 6, 4, 2, 9, 1):
         prefs = dict.fromkeys(live.CATEGORY_MAPPING, 0)
         if cat: prefs[cat] = n
         todo.setdefault(live.signature(sentences, prefs), prefs)

@@ -1,4 +1,6 @@
 import './Newsroom.css'
+import { getApiUrl } from '../api/config'
+import { supabase } from '../api/supabase'
 import { useState } from 'react'
 
 import type { Article } from '../types/article'
@@ -39,6 +41,33 @@ function ArticlePage({
         useState(false)
 
     const [message, setMessage] = useState('')
+    const [original, setOriginal] = useState<Article | null>(null)
+    const [busy, setBusy] = useState(false)
+    const [failed, setFailed] = useState(false)
+    async function compare() {
+        if (original) { setOriginal(null); return }
+        setBusy(true)
+        setFailed(false)
+        try {
+            const { data: { session } } = await supabase.auth.getSession()
+            if (!session) throw new Error()
+            const res = await fetch(getApiUrl() + '/api/feed', {
+                method: 'POST', cache: 'no-store',
+                headers: { Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ war_security: 0, sexual_harm_violence: 0, body_image: 0 }),
+            })
+            if (!res.ok) throw new Error()
+            const data = await res.json()
+            const base = data.items.find((a: Article) => a.id === article.id)
+            if (!base || base.changes.length || data.levels?.war_security !== 0 ||
+                data.levels?.sexual_harm_violence !== 0 || data.levels?.body_image !== 0) throw new Error()
+            setOriginal(base)
+        } catch {
+            setFailed(true)
+        } finally {
+            setBusy(false)
+        }
+    }
 
     async function handleFeedback(feedback: FeedbackPayload) {
         setMessage(await onFeedback(feedback))
@@ -93,6 +122,25 @@ function ArticlePage({
                 <p>הטקסט נבדק אוטומטית מול המקור. ייתכנו טעויות.</p>
 
             </div>
+
+            {article.changes.length > 0 && (
+                <div className="sn-compare">
+                    <button className="primary-button" type="button" onClick={compare}
+                        disabled={busy} aria-expanded={Boolean(original)}>
+                        {busy ? 'טוענים…' : original ? 'סגירת ההשוואה' : 'השוואה למקור · עשוי להכיל תוכן רגיש'}
+                    </button>
+                    {failed && <p role="alert">המקור אינו זמין כרגע. אפשר לנסות שוב.</p>}
+                    {original && <div className="sn-pair">
+                        {[original, article].map((version, index) => (
+                            <section key={index}>
+                                <strong>{index ? 'לפי ההעדפות שלך' : 'לפני התאמה'}</strong>
+                                <h2>{version.title}</h2>
+                                <p>{version.body[0]}</p>
+                            </section>
+                        ))}
+                    </div>}
+                </div>
+            )}
 
             <div className="article-body">
 

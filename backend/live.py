@@ -252,14 +252,25 @@ def feed(rows, prefs):
             result = analysis["variants"].get(signature(sentences, prefs))
             if not result or not passed(result):
                 continue
+            if not any(prefs.values()):
+                # Serve only an exact, verified baseline, never a rewritten cache entry.
+                if (result["changes"] or result["adapted_title"] != row["title"]
+                        or result["adapted_text"].split() != row["original_text"].split()):
+                    continue
             changes = []
             for change in result["changes"]:
                 sid = change["sentence_id"]
                 label = "הכותרת" if sid == "headline" else "משפט " + sid[1:]
                 changes.append(label + (" · ניסוח מחדש" if change["action"] == "rewrite" else " · הסתרה"))
-            text = result["adapted_text"]
+            text = result["adapted_text"] if any(prefs.values()) else row["original_text"]
+            # Correct a spelling error only in adapted copy, before building the preview.
+            if internal and result["changes"] and url == "https://www.ynet.co.il/news/article/hysfvnezxg":
+                text = text.replace("והשליחו חפצים לעבר שוטרים", "והשליכו חפצים לעבר שוטרים")
             seen.add(url)
             title = result["adapted_title"]
+            from .newsroom import RAMOT_URL
+            if internal and url == RAMOT_URL:
+                title = "מהארכיון · 8.9.2025 | " + title
             category = topic_for(url, title + " " + text, sentences)
             parts = re.split(r"(?<=[.!?])\s+", text.strip())
             body = [" ".join(parts[i:i+2]) for i in range(0,len(parts),2)]

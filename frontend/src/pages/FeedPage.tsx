@@ -22,6 +22,7 @@ interface FeedResult {
 
 const filters: { key: FeedFilter; label: string }[] = [
     { key: 'all', label: 'הכול' },
+    { key: 'online', label: 'בטיחות ברשת' },
     { key: 'general', label: 'אקטואליה' },
     { key: 'security', label: 'ביטחון' },
     { key: 'technology', label: 'טכנולוגיה' },
@@ -88,7 +89,13 @@ function FeedPage({
                 })
                 if (!response.ok) throw new Error('Feed unavailable')
                 const data = await response.json()
-                if (!Array.isArray(data.items)) throw new Error('Invalid feed')
+                if (!Array.isArray(data.items) || data.levels?.war_security !== war_security ||
+                    data.levels?.body_image !== body_image ||
+                    data.levels?.sexual_harm_violence !== sexual_harm_violence ||
+                    (!(war_security || body_image || sexual_harm_violence) &&
+                        data.items.some((item: Article) => item.changes.length > 0))) {
+                    throw new Error('Unexpected feed levels')
+                }
                 if (!signal.aborted) setResult({ key, items: data.items, error: null })
             } catch {
                 if (!signal.aborted) {
@@ -130,9 +137,15 @@ function FeedPage({
 
                 <div className="newsroom-preferences">
                     <p>
-                        {hasPreferences
-                            ? 'הכתבות מותאמות לרמות הרגישות שבחרת'
-                            : 'עדיין לא בחרת רמות רגישות'}
+                        <strong>
+                            {hasPreferences
+                                ? 'הכתבות מותאמות להעדפות שלך'
+                                : 'ללא סינון אישי'}
+                        </strong>
+                    </p>
+
+                    <p>
+                        ביטחון {war_security}/10 · פגיעה מינית ואלימות {sexual_harm_violence}/10 · דימוי גוף {body_image}/10
                     </p>
 
                     <button type="button" onClick={onOpenPreferences}>

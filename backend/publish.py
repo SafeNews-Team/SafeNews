@@ -13,7 +13,7 @@ def main():
     logging.getLogger('safenews').setLevel(logging.INFO)
     db=get_db()
     run()
-    rows=(db.table('articles').select('id,source_name,source_url,created_at,published_at,analysis,analysis_version,attribution,processing_allowed')
+    rows=(db.table('articles').select('id,title,original_text,content_type,source_name,source_url,created_at,published_at,analysis,analysis_version,attribution,processing_allowed')
           .eq('analysis_version',VERSION).gte('created_at',(datetime.now(timezone.utc)-timedelta(days=3)).isoformat())
           .order('created_at',desc=True).limit(40).execute().data)
     counts=[len(feed(rows,dict.fromkeys(CATEGORY_MAPPING,i))) for i in range(11)]

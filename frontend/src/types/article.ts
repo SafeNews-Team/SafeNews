@@ -1,5 +1,4 @@
-export type ArticleCategory =
-    | 'security'
+export type ArticleCategory = 'online' | 'security'
     | 'technology'
     | 'health'
     | 'general'
@@ -19,6 +18,7 @@ export interface Article {
 }
 
 export const categoryLabels: Record<ArticleCategory, string> = {
+    online: 'בטיחות ברשת',
     general: 'אקטואליה',
     security: 'ביטחון',
     technology: 'טכנולוגיה',
