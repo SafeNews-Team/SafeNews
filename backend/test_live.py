@@ -1,7 +1,7 @@
 """Offline tests for the feed that readers receive."""
 import unittest
 
-from backend.live import CATEGORY_MAPPING, VERSION, feed, signature, summarize, support_for
+from backend.live import CATEGORY_MAPPING, VERSION, choose_variant, feed, signature, summarize, support_for
 from backend.newsroom import DIGITAL_URL
 
 NONE = dict.fromkeys(CATEGORY_MAPPING, 0)
@@ -42,6 +42,42 @@ class SupportTests(unittest.TestCase):
     def test_sexual_harm(self):
         lines = support_for("general", [sentence("s1", "חשד לפגיעה מינית", "sexual_harm_violence", 5)])
         self.assertEqual(lines, ["sexual", "emotional"])
+
+
+class VariantTests(unittest.TestCase):
+
+    def setUp(self):
+        category = "sexual_harm_violence"
+        self.sentences = [sentence("headline", "כותרת", category, 6),
+                          sentence("s1", "משפט", category, 4),
+                          {**sentence("s2", "פרט", category, 5), "essential": False}]
+        self.levels = [{**NONE, category: level} for level in range(11)]
+
+    def variants(self, *levels):
+        def result(level):
+            return dict(adapted_title=f"v{level}", adapted_text="טקסט", verification_status="passed",
+                        verification=dict(structural_checks_passed=True, semantic_check="passed"))
+        return {signature(self.sentences, self.levels[n]): result(n) for n in levels}
+
+    def test_article_stays_at_every_level(self):
+        variants = self.variants(0, 8)
+        shown = [choose_variant(variants, self.sentences, prefs)["adapted_title"] for prefs in self.levels]
+        self.assertEqual(shown, ["v0"] * 5 + ["v8"] * 6)
+
+    def test_never_shows_a_less_protected_version(self):
+        self.assertIsNone(choose_variant(self.variants(0, 5), self.sentences, self.levels[10]))
+
+    def test_closest_protected_version_wins(self):
+        chosen = choose_variant(self.variants(0, 6, 8), self.sentences, self.levels[5])
+        self.assertEqual(chosen["adapted_title"], "v6")
+
+    def test_unverified_version_is_never_used(self):
+        variants = self.variants(0, 8)
+        variants[signature(self.sentences, self.levels[8])]["verification_status"] = "failed"
+        self.assertIsNone(choose_variant(variants, self.sentences, self.levels[8]))
+
+    def test_no_sensitivity_gets_only_the_original(self):
+        self.assertIsNone(choose_variant(self.variants(8), self.sentences, NONE))
 
 
 class FeedTests(unittest.TestCase):

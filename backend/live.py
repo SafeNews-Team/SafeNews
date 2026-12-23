@@ -229,6 +229,27 @@ def topic_for(url, text, sentences):
     return "general"
 
 
+PROTECTION = {"keep": 0, "rewrite": 1, "hide": 2}
+
+
+def choose_variant(variants, sentences, prefs):
+    """The exact verified version, or else the closest one that protects at least as much."""
+    wanted = signature(sentences, prefs)
+    exact = variants.get(wanted)
+    if exact and passed(exact):
+        return exact
+    if not any(prefs.values()):
+        return None  # Without any sensitivity the reader gets the original only.
+    needed = [PROTECTION[action] for action in wanted.split(",")]
+    safe = []
+    for key, result in variants.items():
+        level = [PROTECTION.get(action, -1) for action in key.split(",")]
+        if (len(level) == len(needed) and all(a >= b for a, b in zip(level, needed))
+                and passed(result)):
+            safe.append((sum(level), key, result))
+    return min(safe, key=lambda option: option[:2])[2] if safe else None
+
+
 def summarize(text, limit=180, longest=260):
     """Card preview made of whole sentences. Only a very long first sentence is cut."""
     parts = re.split(r"(?<=[.!?])\s+", text.strip())
@@ -277,8 +298,8 @@ def feed(rows, prefs):
                 continue
             analysis = row["analysis"]
             sentences = analysis["sentences"]
-            result = analysis["variants"].get(signature(sentences, prefs))
-            if not result or not passed(result):
+            result = choose_variant(analysis["variants"], sentences, prefs)
+            if not result:
                 continue
             if not any(prefs.values()):
                 # Serve only an exact, verified baseline, never a rewritten cache entry.
