@@ -3,7 +3,10 @@ export type ArticleCategory = 'online' | 'security'
     | 'health'
     | 'general'
 
+export type SupportLine = 'sexual' | 'online' | 'emotional'
+
 export interface Article {
+    support?: SupportLine[]
     reference?: string
     credit?: string | null
     collected?: string

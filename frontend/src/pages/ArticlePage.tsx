@@ -6,6 +6,7 @@ import { useState } from 'react'
 import type { Article } from '../types/article'
 
 import ArticleDetails from '../components/ArticleDetails'
+import SupportLines from '../components/SupportLines'
 import ArticleFeedback from '../components/ArticleFeedback'
 import type { FeedbackPayload } from '../api/user'
 
@@ -149,6 +150,10 @@ function ArticlePage({
                 ))}
 
             </div>
+
+            {article.support && article.support.length > 0 && (
+                <SupportLines support={article.support} />
+            )}
 
             {article.reference && (
                 <div className="newsroom-credit">

@@ -229,6 +229,34 @@ def topic_for(url, text, sentences):
     return "general"
 
 
+def summarize(text, limit=180, longest=260):
+    """Card preview made of whole sentences. Only a very long first sentence is cut."""
+    parts = re.split(r"(?<=[.!?])\s+", text.strip())
+    summary = parts[0]
+    for part in parts[1:]:
+        if len(summary) + 1 + len(part) > limit:
+            break
+        summary += " " + part
+    if len(summary) <= longest:
+        return summary
+    return summary[:limit].rsplit(" ", 1)[0].rstrip(",") + "…"
+
+
+SEXUAL = re.compile(r"מינית|מיניות|מיניים|מיני(?![א-ת])|אינטימי|אונס|נאנס")
+
+
+def support_for(category, sentences):
+    """Help lines that suit the article. The UI owns the names and phone numbers."""
+    lines = []
+    if any(s["category"] == "sexual_harm_violence" and SEXUAL.search(s["text"]) for s in sentences):
+        lines.append("sexual")
+    if category == "online":
+        lines.append("online")
+    if lines or any(s["category"] != "neutral" for s in sentences):
+        lines.append("emotional")
+    return lines
+
+
 def feed(rows, prefs):
     from .ai_pipeline.sources import DEFAULT_SOURCES
     allowed = {s.name for s in DEFAULT_SOURCES if s.enabled and s.processing_allowed}
@@ -282,16 +310,16 @@ def feed(rows, prefs):
                     preview = " ".join(parts[1:])
                 elif len(words)>10:
                     title = " ".join(words[:9]).rstrip(",") + "…"
-                    preview = " ".join(words[9:])
+                    preview = text
                 else:
                     title, preview = text, ""
-            summary = preview if len(preview)<=155 else preview[:156].rsplit(" ",1)[0].rstrip(",") + "…"
+            summary = summarize(preview)
             items.append(dict(id=row["id"], title=title, body=body,
                               summary=summary,
                               category=category, source=row["source_name"], reference=url,
                               credit=row["attribution"] if wiki_item else None,
                               published_at=row["published_at"] or "", collected=row["created_at"],
-                              changes=changes))
+                              changes=changes, support=support_for(category, sentences)))
         except (KeyError, ValueError, AttributeError, TypeError):
             continue
     return items

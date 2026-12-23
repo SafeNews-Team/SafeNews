@@ -142,6 +142,16 @@
     .news-skeleton span { animation: none; }
 }
 
+/* Help lines */
+.support-lines { padding: 22px 24px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--white); }
+.support-lines h2 { font-size: 20px; line-height: 1.4; }
+.support-lines p { margin-top: 4px; color: var(--muted); font-size: 15px; }
+.support-lines ul { margin: 12px 0 0; padding: 0; list-style: none; }
+.support-lines li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 20px; padding-block: 8px; border-top: 1px solid var(--border); font-size: 16px; }
+.support-phones { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.support-phones a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--primary); font-size: 15px; }
+.support-phones strong { font-size: 20px; }
+
 /* Comparison with the source */
 .sn-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 265px), 1fr)); gap: 16px; margin-top: 16px; }
 .sn-pair section { padding: 20px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--white); }
