@@ -36,3 +36,10 @@ STORIES = [
   "אחרי הנחיתה במים סייע צוות חילוץ לאסטרונאוטים לצאת מהחללית בלב ים, ומסוק העביר אותם אל הספינה שהמתינה באזור.")
 ]
 TOPICS = {s[3]:s[1] for s in STORIES}
+RAMOT_URL = 'https://www.mako.co.il/news-military/2025_q3/Article-88622adff382991027.htm'
+TOPICS[RAMOT_URL] = 'security'
+DIGITAL_URL = 'https://www.justice.gov/usao-ndga/pr/atlanta-man-pleads-guilty-sextortion-scheme-after-targeting-young-women-internet'
+TOPICS[DIGITAL_URL] = 'online'
+TOPICS['https://takeitdown.ncmec.org/faq/'] = 'online'
+
+TOPICS['https://www.ynet.co.il/news/article/hysfvnezxg'] = 'security'
