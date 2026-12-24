@@ -140,6 +140,7 @@ function PreferencesPage({
             </div>
 
 
+            <button type="button" className="back-button" disabled={saving} onClick={() => setDraft({ ...draft, war_security: 0, sexual_harm_violence: 0, body_image: 0 })}>איפוס כל הרגישויות ל־0 · יש לשמור את הבחירות</button>
             {categories.map(category => (
 
                 <div

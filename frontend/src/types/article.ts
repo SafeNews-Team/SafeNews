@@ -1,10 +1,12 @@
-export type ArticleCategory =
-    | 'security'
+export type ArticleCategory = 'online' | 'security'
     | 'technology'
     | 'health'
     | 'general'
 
+export type SupportLine = 'sexual' | 'online' | 'emotional'
+
 export interface Article {
+    support?: SupportLine[]
     reference?: string
     credit?: string | null
     collected?: string
@@ -19,6 +21,7 @@ export interface Article {
 }
 
 export const categoryLabels: Record<ArticleCategory, string> = {
+    online: 'בטיחות ברשת',
     general: 'אקטואליה',
     security: 'ביטחון',
     technology: 'טכנולוגיה',

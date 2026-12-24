@@ -1,4 +1,4 @@
-export type Page = 'feed' | 'preferences'
+export type Page = 'feed' | 'preferences' | 'about'
 
 interface HeaderProps {
     activePage: Page
@@ -10,8 +10,14 @@ function Header({ activePage, onNavigate }: HeaderProps) {
         <header className="site-header">
             <div className="header-inner">
 
-                <div className="brand">
-                    <div className="brand-logo">
+                <button
+                    type="button"
+                    className="brand"
+                    aria-label="SafeNews, על האתר"
+                    aria-current={activePage === 'about' ? 'page' : undefined}
+                    onClick={() => onNavigate('about')}
+                >
+                    <span className="brand-logo">
                         <svg
                             width="27"
                             height="27"
@@ -26,17 +32,17 @@ function Header({ activePage, onNavigate }: HeaderProps) {
                             <path d="M12 3L21 7V12C21 17 17 20 12 22C7 20 3 17 3 12V7L12 3Z" />
                             <path d="M8 12L11 15L16 10" />
                         </svg>
-                    </div>
+                    </span>
 
-                    <div>
+                    <span>
                         <span className="brand-name" lang="en" dir="ltr">
                             SafeNews
                         </span>
-                        <p className="brand-tagline">
+                        <span className="brand-tagline">
                             החדשות שלך. בדרך שלך.
-                        </p>
-                    </div>
-                </div>
+                        </span>
+                    </span>
+                </button>
 
                 <nav className="navigation" aria-label="ניווט ראשי">
                     <button

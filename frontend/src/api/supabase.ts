@@ -75,9 +75,7 @@ export async function registerWithEmail(
             error.code === 'user_already_exists' ||
             error.code === 'email_exists'
         ) {
-            return import.meta.env.DEV
-                ? 'already_exists' as const
-                : 'email_pending' as const
+            return 'already_exists' as const
         }
 
         throw error
@@ -87,9 +85,7 @@ export async function registerWithEmail(
         !data.session &&
         data.user?.identities?.length === 0
     ) {
-        return import.meta.env.DEV
-            ? 'already_exists' as const
-            : 'email_pending' as const
+        return 'already_exists' as const
     }
 
     if (data.session) {

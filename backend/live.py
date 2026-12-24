@@ -17,6 +17,7 @@ VERSION = "brief-v1"
 WIKI = "ויקיפדיה העברית · חדשות ואקטואליה"
 LICENSE = "https://creativecommons.org/licenses/by-sa/4.0/"
 LIMIT = 32
+SHOW_BRIEFS = False  # Short Wikipedia bulletins. The feed shows full stories only.
 log = logging.getLogger("safenews")
 
 
@@ -83,6 +84,8 @@ def collect():
                 log.warning("%s unavailable: %s", source.name, type(error).__name__)
 
 
+    if not SHOW_BRIEFS:
+        return
     try:
         yield from wiki()
     except Exception as error:
@@ -112,7 +115,21 @@ def profiles(sentences):
                 break
 
 
+# Versions that passed the AI check but were rejected by an editor on 23 December 2026.
+REJECTED_TITLES = {
+    "תלמידה גילתה שתמונה שלה מופצת בבית הספר",  # Lost the fact that the image is fake.
+    "תלמידה גילתה שמפיצה תמונה מזויפת שלה בבית הספר",  # Reads as if she shared it herself.
+}
+REJECTED_OPENINGS = ("ציור אחד היה אמור להיות דומה לגוף שלהם",)  # Starts without its context.
+
+
 def passed(result):
+    if ((result.get("adapted_title") or "").strip().rstrip(".") in REJECTED_TITLES
+            or (result.get("adapted_text") or "").startswith(REJECTED_OPENINGS)):
+        return False
+    # Quarantine a confirmed hallucination in a previously accepted cached variant.
+    if "קרובי משפחה" in " ".join((result.get("adapted_title") or "").split()) and "תמונה אינטימית" in (result.get("adapted_title") or ""):
+        return False
     checks = result.get("verification") or {}
     return (result.get("verification_status") == "passed"
             and checks.get("structural_checks_passed") is True
@@ -210,6 +227,71 @@ def run():
         db.rpc("sn_release_worker_lock", lock).execute()
 
 
+EDITORIAL = "SafeNews · סיפור בדיוני"
+EDITORIAL_BASE = "https://safenews-hackathon.onrender.com/#story-"
+EDITORIAL_IDS = {EDITORIAL_BASE + x for x in ("rail", "school", "campus")}
+
+from .newsroom import TOPICS
+
+
+def topic_for(url, text, sentences):
+    if url in TOPICS: return TOPICS[url]
+    if any(s["category"] == "war_security" for s in sentences): return "security"
+    if any(s["category"] == "body_image" for s in sentences): return "health"
+    if re.search(r"בריאות|רפוא|חיסון|בתי חולים|בית חולים|תרופה|מגפה|מחלה",text): return "health"
+    if re.search(r"טכנולוג|בינה מלאכותית|חללית|חלל |מחשב|סייבר|ספייס אקס|שבבים|SpaceX|OpenAI",text,re.I): return "technology"
+    return "general"
+
+
+PROTECTION = {"keep": 0, "rewrite": 1, "hide": 2}
+
+
+def choose_variant(variants, sentences, prefs):
+    """The exact verified version, or else the closest one that protects at least as much."""
+    wanted = signature(sentences, prefs)
+    exact = variants.get(wanted)
+    if exact and passed(exact):
+        return exact
+    if not any(prefs.values()):
+        return None  # Without any sensitivity the reader gets the original only.
+    needed = [PROTECTION[action] for action in wanted.split(",")]
+    safe = []
+    for key, result in variants.items():
+        level = [PROTECTION.get(action, -1) for action in key.split(",")]
+        if (len(level) == len(needed) and all(a >= b for a, b in zip(level, needed))
+                and passed(result)):
+            safe.append((sum(level), key, result))
+    return min(safe, key=lambda option: option[:2])[2] if safe else None
+
+
+def summarize(text, limit=180, longest=260):
+    """Card preview made of whole sentences. Only a very long first sentence is cut."""
+    parts = re.split(r"(?<=[.!?])\s+", text.strip())
+    summary = parts[0]
+    for part in parts[1:]:
+        if len(summary) + 1 + len(part) > limit:
+            break
+        summary += " " + part
+    if len(summary) <= longest:
+        return summary
+    return summary[:limit].rsplit(" ", 1)[0].rstrip(",") + "…"
+
+
+SEXUAL = re.compile(r"מינית|מיניות|מיניים|מיני(?![א-ת])|אינטימי|אונס|נאנס")
+
+
+def support_for(category, sentences):
+    """Help lines that suit the article. The UI owns the names and phone numbers."""
+    lines = []
+    if any(s["category"] == "sexual_harm_violence" and SEXUAL.search(s["text"]) for s in sentences):
+        lines.append("sexual")
+    if category == "online":
+        lines.append("online")
+    if lines or any(s["category"] != "neutral" for s in sentences):
+        lines.append("emotional")
+    return lines
+
+
 def feed(rows, prefs):
     from .ai_pipeline.sources import DEFAULT_SOURCES
     allowed = {s.name for s in DEFAULT_SOURCES if s.enabled and s.processing_allowed}
@@ -219,33 +301,66 @@ def feed(rows, prefs):
             url = row["source_url"]
             if url in seen or not url.startswith("https://") or not urlsplit(url).hostname:
                 continue
-            seen.add(url)
+            if row.get("content_type") == "demo" or row["source_name"] == EDITORIAL:
+                continue
             wiki_item = row["source_name"] == WIKI
-            if not wiki_item and row["source_name"] not in allowed:
+            if wiki_item and not SHOW_BRIEFS:
+                continue
+            internal = (row["source_name"] == "SafeNews" and url in TOPICS
+                        and row.get("content_type") == "full")
+            if not internal and not wiki_item and row["source_name"] not in allowed:
                 continue
             if not row["processing_allowed"] or row["analysis_version"] != VERSION:
                 continue
             analysis = row["analysis"]
             sentences = analysis["sentences"]
-            result = analysis["variants"].get(signature(sentences, prefs))
-            if not result or not passed(result):
+            result = choose_variant(analysis["variants"], sentences, prefs)
+            if not result:
                 continue
+            if not any(prefs.values()):
+                # Serve only an exact, verified baseline, never a rewritten cache entry.
+                if (result["changes"] or result["adapted_title"] != row["title"]
+                        or result["adapted_text"].split() != row["original_text"].split()):
+                    continue
             changes = []
             for change in result["changes"]:
                 sid = change["sentence_id"]
                 label = "הכותרת" if sid == "headline" else "משפט " + sid[1:]
                 changes.append(label + (" · ניסוח מחדש" if change["action"] == "rewrite" else " · הסתרה"))
-            text = result["adapted_text"]
-            category = "security" if any(s["category"] == "war_security" for s in sentences) else "general"
+            text = result["adapted_text"] if any(prefs.values()) else row["original_text"]
+            # Correct a spelling error only in adapted copy, before building the preview.
+            if internal and result["changes"] and url == "https://www.ynet.co.il/news/article/hysfvnezxg":
+                text = text.replace("והשליחו חפצים לעבר שוטרים", "והשליכו חפצים לעבר שוטרים")
+            if internal and result["changes"]:
+                text = text.replace("ותכופות ההפוגעים", "ולעיתים קרובות הפוגעים")
+            seen.add(url)
             title = result["adapted_title"]
-            if wiki_item and title == "מבזק חדשות":
-                title += " · " + urlsplit(url).hostname.removeprefix("www.")
-            items.append(dict(id=row["id"], title=title, body=[text],
-                              summary=text[:125] + ("…" if len(text) > 125 else ""),
+            if internal and result["changes"]:
+                title = title.strip().removesuffix(".")
+            from .newsroom import RAMOT_URL
+            if internal and url == RAMOT_URL:
+                title = "מהארכיון · 8.9.2025 | " + title
+            category = topic_for(url, title + " " + text, sentences)
+            parts = re.split(r"(?<=[.!?])\s+", text.strip())
+            body = [" ".join(parts[i:i+2]) for i in range(0,len(parts),2)]
+            preview = text
+            if wiki_item and title.strip() == "מבזק חדשות":
+                words = text.split()
+                if len(parts) > 1 and len(parts[0]) <= 88:
+                    title = parts[0].rstrip(".")
+                    preview = " ".join(parts[1:])
+                elif len(words)>10:
+                    title = " ".join(words[:9]).rstrip(",") + "…"
+                    preview = text
+                else:
+                    title, preview = text, ""
+            summary = summarize(preview)
+            items.append(dict(id=row["id"], title=title, body=body,
+                              summary=summary,
                               category=category, source=row["source_name"], reference=url,
                               credit=row["attribution"] if wiki_item else None,
                               published_at=row["published_at"] or "", collected=row["created_at"],
-                              changes=changes))
+                              changes=changes, support=support_for(category, sentences)))
         except (KeyError, ValueError, AttributeError, TypeError):
             continue
     return items

@@ -28,6 +28,7 @@ import type { Page } from './components/Header'
 
 import FeedPage from './pages/FeedPage'
 import PreferencesPage from './pages/PreferencesPage'
+import AboutPage from './pages/AboutPage'
 import ArticlePage from './pages/ArticlePage'
 
 import type { ConsentChoices } from './pages/PreferencesPage'
@@ -326,6 +327,16 @@ function NewsApp() {
             onBack={() =>
               handleNavigate('feed')
             }
+          />
+
+        )}
+
+
+        {activePage === 'about' && (
+
+          <AboutPage
+            onOpenFeed={() => handleNavigate('feed')}
+            onOpenPreferences={() => handleNavigate('preferences')}
           />
 
         )}

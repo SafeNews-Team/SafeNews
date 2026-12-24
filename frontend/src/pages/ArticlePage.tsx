@@ -1,8 +1,12 @@
+import './Newsroom.css'
+import { getApiUrl } from '../api/config'
+import { supabase } from '../api/supabase'
 import { useState } from 'react'
 
 import type { Article } from '../types/article'
-import { categoryLabels } from '../types/article'
 
+import ArticleDetails from '../components/ArticleDetails'
+import SupportLines from '../components/SupportLines'
 import ArticleFeedback from '../components/ArticleFeedback'
 import type { FeedbackPayload } from '../api/user'
 
@@ -11,6 +15,20 @@ interface ArticlePageProps {
     onBack: () => void
     learningEnabled: boolean
     onFeedback: (payload: FeedbackPayload) => Promise<string>
+}
+
+// The API describes every change as "<where> · <what was done>".
+function describeChanges(changes: string[]): string {
+
+    const hidden = changes.filter(change => change.endsWith('הסתרה')).length
+    const rewritten = changes.length - hidden
+
+    return [
+        rewritten === 1 && 'קטע אחד נוסח מחדש',
+        rewritten > 1 && `${rewritten} קטעים נוסחו מחדש`,
+        hidden === 1 && 'משפט אחד הוסתר',
+        hidden > 1 && `${hidden} משפטים הוסתרו`,
+    ].filter(Boolean).join(', ')
 }
 
 function ArticlePage({
@@ -24,6 +42,33 @@ function ArticlePage({
         useState(false)
 
     const [message, setMessage] = useState('')
+    const [original, setOriginal] = useState<Article | null>(null)
+    const [busy, setBusy] = useState(false)
+    const [failed, setFailed] = useState(false)
+    async function compare() {
+        if (original) { setOriginal(null); return }
+        setBusy(true)
+        setFailed(false)
+        try {
+            const { data: { session } } = await supabase.auth.getSession()
+            if (!session) throw new Error()
+            const res = await fetch(getApiUrl() + '/api/feed', {
+                method: 'POST', cache: 'no-store',
+                headers: { Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ war_security: 0, sexual_harm_violence: 0, body_image: 0 }),
+            })
+            if (!res.ok) throw new Error()
+            const data = await res.json()
+            const base = data.items.find((a: Article) => a.id === article.id)
+            if (!base || base.changes.length || data.levels?.war_security !== 0 ||
+                data.levels?.sexual_harm_violence !== 0 || data.levels?.body_image !== 0) throw new Error()
+            setOriginal(base)
+        } catch {
+            setFailed(true)
+        } finally {
+            setBusy(false)
+        }
+    }
 
     async function handleFeedback(feedback: FeedbackPayload) {
         setMessage(await onFeedback(feedback))
@@ -40,47 +85,63 @@ function ArticlePage({
                 → חזרה לחדשות שלי
             </button>
 
-            <div className="article-meta">
+            <header className="article-header">
+                <ArticleDetails article={article} />
+                <h1>{article.title}</h1>
+            </header>
 
-                <span className="article-category">
-                    {categoryLabels[article.category]}
-                </span>
+            <div className="article-adaptation">
 
-                {article.published_at && (
-                    <time dateTime={article.published_at}>
-                        {new Date(
-                            article.published_at
-                        ).toLocaleDateString('he-IL', {
-                            timeZone: 'Asia/Jerusalem',
-                        })}
-                    </time>
+                {article.changes.length > 0 ? (
+                    <>
+                        <button
+                            type="button"
+                            aria-expanded={showChanges}
+                            onClick={() => setShowChanges(previous => !previous)}
+                        >
+                            <span>
+                                <strong>הכתבה הותאמה לרמות הרגישות שלך</strong>
+                                {describeChanges(article.changes)}
+                            </span>
+                            <span className="article-adaptation-toggle">
+                                {showChanges ? 'סגירה' : 'מה השתנה?'}
+                            </span>
+                        </button>
+
+                        {showChanges && (
+                            <ul>
+                                {article.changes.map((change, index) => (
+                                    <li key={index}>{change}</li>
+                                ))}
+                            </ul>
+                        )}
+                    </>
+                ) : (
+                    <p><strong>לא נדרשו שינויים בכתבה לפי ההעדפות שלך</strong></p>
                 )}
 
-            </div>
-
-            <div className="page-heading">
-
-                <h1>{article.title}</h1>
-
-                <p>{article.source}</p>
+                <p>הטקסט נבדק אוטומטית מול המקור. ייתכנו טעויות.</p>
 
             </div>
 
-            <div className="adaptation-banner">
-
-                <h3>
-                    {article.changes.length > 0
-                        ? 'הכתבה הותאמה להעדפות שלך'
-                        : 'לא נדרשו שינויים בכתבה'}
-                </h3>
-
-                <p>
-                    {article.reference
-                        ? 'העדכון עבר בדיקות אוטומטיות מול הטקסט שנקלט. ייתכנו טעויות.'
-                        : 'תוכן בדיוני להדגמה. האימות הסמנטי טרם בוצע.'}
-                </p>
-
-            </div>
+            {article.changes.length > 0 && (
+                <div className="sn-compare">
+                    <button className="primary-button" type="button" onClick={compare}
+                        disabled={busy} aria-expanded={Boolean(original)}>
+                        {busy ? 'טוענים…' : original ? 'סגירת ההשוואה' : 'השוואה למקור · עשוי להכיל תוכן רגיש'}
+                    </button>
+                    {failed && <p role="alert">המקור אינו זמין כרגע. אפשר לנסות שוב.</p>}
+                    {original && <div className="sn-pair">
+                        {[original, article].map((version, index) => (
+                            <section key={index}>
+                                <strong>{index ? 'לפי ההעדפות שלך' : 'לפני התאמה'}</strong>
+                                <h2>{version.title}</h2>
+                                <p>{version.body[0]}</p>
+                            </section>
+                        ))}
+                    </div>}
+                </div>
+            )}
 
             <div className="article-body">
 
@@ -90,8 +151,12 @@ function ArticlePage({
 
             </div>
 
+            {article.support && article.support.length > 0 && (
+                <SupportLines support={article.support} />
+            )}
+
             {article.reference && (
-                <div className="content-card">
+                <div className="newsroom-credit">
                     {article.credit && (
                         <p>
                             עיבוד של מבזק מאת
@@ -103,68 +168,14 @@ function ArticlePage({
                                 target="_blank" rel="noreferrer">CC BY-SA 4.0</a>
                         </p>
                     )}
-                    <details>
-                        <summary>פרטי הדיווח החיצוני</summary>
-                        <p>באתר החיצוני עלולים להופיע תכנים שאינם מותאמים להעדפות שלך.</p>
-                        <a href={article.reference} target="_blank" rel="noreferrer">
-                            מעבר אל {new URL(article.reference).hostname}
-                        </a>
-                    </details>
+                    <a href={article.reference} target="_blank" rel="noreferrer">
+                        מקור חיצוני · <bdi>{new URL(article.reference).hostname.replace(/^www[.]/, '')}</bdi>
+                    </a>
+                    <span> · התוכן בקישור אינו מותאם להעדפות שלך</span>
                 </div>
             )}
 
-            <div className="content-card transparency-card">
-
-                <button
-                    type="button"
-                    className="transparency-toggle"
-                    aria-expanded={showChanges}
-                    onClick={() =>
-                        setShowChanges(previous => !previous)
-                    }
-                >
-                    <span>מה השתנה בכתבה?</span>
-
-                    <span aria-hidden="true">
-                        {showChanges ? '−' : '+'}
-                    </span>
-
-                </button>
-
-                {showChanges && (
-                    <div className="transparency-details">
-
-                        {article.changes.length > 0 ? (
-                            <>
-                                <p>
-                                    בוצעו {article.changes.length} שינויים.
-                                </p>
-
-                                <ul className="changes-list">
-
-                                    {article.changes.map(
-                                        (change, index) => (
-                                            <li key={index}>
-                                                {change}
-                                            </li>
-                                        )
-                                    )}
-
-                                </ul>
-                            </>
-                        ) : (
-                            <p>
-                                בהתאם להעדפות שלך,
-                                לא נדרשה התאמה של הכתבה.
-                            </p>
-                        )}
-
-                    </div>
-                )}
-
-            </div>
-
-            <div style={{ marginTop: '28px' }}>
+            <div className="article-response">
 
                 {message ? (
                     <p className="article-feedback-learning-note" role="status">{message}</p>

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
+import './Newsroom.css'
 import { getApiUrl } from '../api/config'
 import { supabase } from '../api/supabase'
-import { categoryLabels } from '../types/article'
+import ArticleDetails from '../components/ArticleDetails'
 import type { Article, ArticleCategory } from '../types/article'
 import type { Preferences } from '../types/preferences'
 
@@ -21,6 +22,7 @@ interface FeedResult {
 
 const filters: { key: FeedFilter; label: string }[] = [
     { key: 'all', label: 'הכול' },
+    { key: 'online', label: 'בטיחות ברשת' },
     { key: 'general', label: 'אקטואליה' },
     { key: 'security', label: 'ביטחון' },
     { key: 'technology', label: 'טכנולוגיה' },
@@ -87,7 +89,13 @@ function FeedPage({
                 })
                 if (!response.ok) throw new Error('Feed unavailable')
                 const data = await response.json()
-                if (!Array.isArray(data.items)) throw new Error('Invalid feed')
+                if (!Array.isArray(data.items) || data.levels?.war_security !== war_security ||
+                    data.levels?.body_image !== body_image ||
+                    data.levels?.sexual_harm_violence !== sexual_harm_violence ||
+                    (!(war_security || body_image || sexual_harm_violence) &&
+                        data.items.some((item: Article) => item.changes.length > 0))) {
+                    throw new Error('Unexpected feed levels')
+                }
                 if (!signal.aborted) setResult({ key, items: data.items, error: null })
             } catch {
                 if (!signal.aborted) {
@@ -106,63 +114,63 @@ function FeedPage({
     }, [war_security, sexual_harm_violence, body_image, key])
 
     const articles = currentResult?.items ?? []
+    // A topic without articles gets no button. The active one stays, so it can be left.
+    const visibleFilters = filters.filter(filter =>
+        filter.key === 'all' ||
+        filter.key === activeCategory ||
+        articles.some(item => item.category === filter.key)
+    )
+
     const visibleArticles = articles.filter(item =>
         activeCategory === 'all' || item.category === activeCategory
     )
 
+    const today = new Date().toLocaleDateString('he-IL', {
+        timeZone: 'Asia/Jerusalem',
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+    })
+
     return (
-        <section className="page">
+        <section className="page newsroom">
 
-            <div className="page-heading">
-                <span className="eyebrow">
-                    מרחב החדשות האישי שלך
-                </span>
+            <div className="newsroom-top">
 
-                <h1>העדכון היומי</h1>
+                <div>
+                    <p className="newsroom-date">{today}</p>
+                    <h1>העדכון היומי</h1>
+                </div>
 
-                <p>
-                    להישאר בעניינים, בדרך שלך.
-                </p>
-            </div>
+                <div className="newsroom-preferences">
+                    <p>
+                        <strong>
+                            {hasPreferences
+                                ? 'הכתבות מותאמות להעדפות שלך'
+                                : 'ללא סינון אישי'}
+                        </strong>
+                    </p>
 
-            <div className="info-banner">
+                    <p>
+                        ביטחון {war_security}/10 · פגיעה מינית ואלימות {sexual_harm_violence}/10 · דימוי גוף {body_image}/10
+                    </p>
 
-                <h3>
-                    {hasPreferences
-                        ? 'ההתאמה מבוססת על ההעדפות שלך'
-                        : 'החדשות שלך. בדרך שלך.'}
-                </h3>
-
-                <p>
-                    אפשר לשנות את רמות הרגישות בכל עת.
-                </p>
-
-                <button
-                    className="primary-button"
-                    onClick={onOpenPreferences}
-                >
-                    ההעדפות שלי
-                </button>
+                    <button type="button" onClick={onOpenPreferences}>
+                        {hasPreferences ? 'שינוי ההעדפות' : 'בחירת העדפות'}
+                    </button>
+                </div>
 
             </div>
 
-            <div className="category-filters">
+            <div className="category-filters" role="group" aria-label="סינון לפי נושא">
 
-                {filters.filter(f => f.key === 'all' || f.key === activeCategory ||
-                    articles.some(a => a.category === f.key)).map(filter => (
+                {visibleFilters.map(filter => (
                     <button
                         key={filter.key}
                         type="button"
-                        className={`filter-button ${activeCategory === filter.key
-                                ? 'active'
-                                : ''
-                            }`}
-                        aria-pressed={
-                            activeCategory === filter.key
-                        }
-                        onClick={() =>
-                            setActiveCategory(filter.key)
-                        }
+                        className={`filter-button ${activeCategory === filter.key ? 'active' : ''}`}
+                        aria-pressed={activeCategory === filter.key}
+                        onClick={() => setActiveCategory(filter.key)}
                     >
                         {filter.label}
                     </button>
@@ -171,9 +179,14 @@ function FeedPage({
             </div>
 
             {loading && (
-                <p role="status">
-                    מתאימים עבורך את הכתבות...
-                </p>
+                <div className="news-grid" role="status">
+                    <span className="visually-hidden">מתאימים עבורך את הכתבות...</span>
+                    {[0, 1, 2].map(index => (
+                        <div key={index} className="news-card news-skeleton" aria-hidden="true">
+                            <span /><span /><span />
+                        </div>
+                    ))}
+                </div>
             )}
 
             {currentResult?.error && (
@@ -182,10 +195,9 @@ function FeedPage({
                     <p>{currentResult.error}</p>
 
                     <button
+                        type="button"
                         className="primary-button"
-                        onClick={() =>
-                            setRetry(previous => previous + 1)
-                        }
+                        onClick={() => setRetry(previous => previous + 1)}
                     >
                         ניסיון נוסף
                     </button>
@@ -194,72 +206,64 @@ function FeedPage({
             )}
 
             {!loading && !currentResult?.error && (
-                <>
-                    <p className="feed-caption">
-                        עדכונים זמינים · {visibleArticles.length}
-                    </p>
-
-                    <div className="feed-grid">
+                visibleArticles.length > 0 ? (
+                    <div className="news-grid">
 
                         {visibleArticles.map(item => (
-                            <article
-                                key={item.id}
-                                className="content-card"
-                            >
-                                <span className="article-category">
-                                    {categoryLabels[item.category]}
+                            <article key={item.id} className="news-card">
+
+                                <ArticleDetails article={item} />
+
+                                <h2>
+                                    <button type="button" onClick={() => onOpenArticle(item)}>
+                                        {item.title}
+                                    </button>
+                                </h2>
+
+                                {item.summary && <p>{item.summary}</p>}
+
+                                <span className="news-more" aria-hidden="true">
+                                    לכתבה המלאה ←
                                 </span>
-
-                                <h2>{item.title}</h2>
-
-                                <p>{item.summary}</p>
-
-                                <p>{item.source}</p>
-                                {item.collected && (
-                                    <p>נקלט במערכת ב־{new Date(item.collected).toLocaleString('he-IL', {
-                                        timeZone: 'Asia/Jerusalem',
-                                        dateStyle: 'short', timeStyle: 'short',
-                                    })}</p>
-                                )}
-                                {item.credit && (
-                                    <p>
-                                        עיבוד של <a href={item.credit} target="_blank" rel="noreferrer">
-                                            מבזק ויקיפדיה
-                                        </a>{' '}·{' '}
-                                        <a href="https://creativecommons.org/licenses/by-sa/4.0/"
-                                            target="_blank" rel="noreferrer">CC BY-SA 4.0</a>
-                                    </p>
-                                )}
-
-                                <button
-                                    className="primary-button"
-                                    onClick={() =>
-                                        onOpenArticle(item)
-                                    }
-                                >
-                                    לקריאת הכתבה
-                                </button>
 
                             </article>
                         ))}
 
                     </div>
-
-                    {visibleArticles.length === 0 && (
+                ) : (
+                    <div className="news-empty">
+                        <h2>אין כרגע כתבות להצגה</h2>
                         <p>
-                            אין עדיין עדכונים מאומתים שמתאימים לבחירה שלך. הפיד מתעדכן אוטומטית.
+                            {activeCategory === 'all'
+                                ? 'עדיין אין עדכונים מאומתים שמתאימים להעדפות שלך. הפיד מתעדכן אוטומטית.'
+                                : 'עדיין אין עדכונים מאומתים בנושא הזה. אפשר לבחור נושא אחר.'}
                         </p>
-                    )}
-                </>
+                    </div>
+                )
             )}
 
-            {links.length > 0 && <details className="content-card">
-                <summary>כתבות נוספות באתרי החדשות · ללא התאמת רגישות</summary>
-                <p>הקישורים פותחים כתבות מקוריות מחוץ ל־SafeNews. ייתכן תוכן רגיש.</p>
-                {links.map(l => <p key={l.url}><a href={l.url} target="_blank" rel="noreferrer">
-                    {l.name} · {new Date(l.date).toLocaleString('he-IL', {timeZone:'Asia/Jerusalem',dateStyle:'short',timeStyle:'short'})}
-                </a></p>)}
-            </details>}
+            {links.length > 0 && (
+                <details className="news-links">
+                    <summary>כתבות באתרי חדשות אחרים, ללא התאמת רגישות</summary>
+                    <p>הקישורים פותחים כתבות מקוריות מחוץ ל־SafeNews. ייתכן תוכן רגיש.</p>
+                    <ul>
+                        {links.map(link => (
+                            <li key={link.url}>
+                                <a href={link.url} target="_blank" rel="noreferrer">{link.name}</a>
+                                {' '}
+                                <time dateTime={link.date}>
+                                    {new Date(link.date).toLocaleString('he-IL', {
+                                        timeZone: 'Asia/Jerusalem',
+                                        dateStyle: 'short',
+                                        timeStyle: 'short',
+                                    })}
+                                </time>
+                            </li>
+                        ))}
+                    </ul>
+                </details>
+            )}
+
         </section>
     )
 }
